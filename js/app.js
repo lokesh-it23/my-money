@@ -39,8 +39,12 @@ function render(animate = false) {
   const empty = ['Accounts', 'Assets', 'Liabilities', 'Transactions', 'Categories'].every(t => !S.all(t)?.length);
   if (empty && S.getBackend()?.name === 'google' && ['syncing', 'saving'].includes(S.status.state)) {
     el.innerHTML = `<div class="skel" style="height:11rem;margin-top:.75rem"></div><div class="skel" style="height:5rem"></div><div class="skel" style="height:8rem"></div><div class="skel" style="height:14rem"></div>`;
-  } else ROUTES[r.page].render(el, { sub: r.sub, query: r.query, app });
+  } else {
+    try { const out = ROUTES[r.page].render(el, { sub: r.sub, query: r.query, app }); out?.catch?.(pageError); }
+    catch (e) { pageError(e); }                                     // a broken page must never stop syncing
+  }
   renderStatus(); shellIcons();
+  function pageError(e) { console.error(e); el.innerHTML = `<section class="card center" style="margin-top:1rem"><b>This page couldn't load</b><p class="muted small">${String(e?.message || e).replace(/</g, '&lt;')}</p><button class="btn" onclick="location.reload()">Reload</button></section>`; }
 }
 
 function renderStatus() {

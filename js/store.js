@@ -31,7 +31,7 @@ function normalize(tab, row) {
 export function useBackend(b) {
   backend = b;
   const cached = JSON.parse(localStorage.getItem(cacheKey()) || 'null');
-  if (cached) db = cached;
+  if (cached) db = Object.fromEntries(Object.keys(TABS).map(t => [t, Array.isArray(cached[t]) ? cached[t] : []]));   // older caches may lack newer tabs (e.g. Trades)
   status.pending = readQueue().length;
 }
 export const getBackend = () => backend;
@@ -55,8 +55,8 @@ export async function refresh() {
 }
 
 // ── Reading ─────────────────────────────────────────────────────────
-export const all = tab => db[tab];
-export const get = (tab, id) => db[tab].find(r => r.id === id);
+export const all = tab => db[tab] || [];
+export const get = (tab, id) => (db[tab] || []).find(r => r.id === id);
 export const categories = kind => db.Categories.filter(c => (!kind || c.kind === kind)).sort((a, b) => a.sort_order - b.sort_order);
 export function setting(key) {
   const row = db.Settings.find(s => s.key === key);
