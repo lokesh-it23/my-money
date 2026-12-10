@@ -147,7 +147,7 @@ export function render(root, { sub, query }) {
   root.onclick = e => {
     if (e.target.closest('[data-add]')) return openAccountForm();
     const g = e.target.closest('[data-grp]')?.dataset.grp; if (g) { ui.closed.has(g) ? ui.closed.delete(g) : ui.closed.add(g); return render(root, { query }); }
-    if (e.target.closest('[data-loan]')) { location.hash = '#/wealth?tab=liabilities'; return; }
+    const lnid = e.target.closest('[data-loan]')?.dataset.loan; if (lnid) { location.hash = `#/wealth/loan/${lnid}`; return; }
     const m = e.target.closest('[data-menu]'); if (m) return accMenu(m, S.get('Accounts', m.dataset.menu));
     const id = e.target.closest('[data-acc]')?.dataset.acc;
     if (id) { ui.tab = 'tx'; location.hash = `#/accounts/${id}`; }

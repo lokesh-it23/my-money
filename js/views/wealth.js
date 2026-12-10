@@ -5,13 +5,15 @@ import { ASSET_CLASSES, GEOGRAPHIES } from '../schema.js';
 import { icon } from '../icons.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE, menu } from '../ui.js';
 import { lucide } from '../caticons.js';
-import { renderAssets, openAssetForm, openAssetDetail, openAddPicker } from './assets.js';
-import { renderLiabilities, openLoanForm } from './loans.js';
+import { renderAssets, openAssetForm, openAssetDetail, openAddPicker, renderAssetPage } from './assets.js';
+import { renderLiabilities, openLoanForm, renderLoanPage } from './loans.js';
 import { takeSnapshot } from './overview.js';
 
 const TABS = [['assets', 'Assets'], ['liabilities', 'Liabilities'], ['insights', 'Insights'], ['allocation', 'Allocation']];
 
-export function render(root, { query }) {
+export function render(root, { query, sub, id }) {
+  if (sub === 'asset') return renderAssetPage(root, id);
+  if (sub === 'loan') return renderLoanPage(root, id);
   let tab = query.get('tab') || 'assets';
   if (tab === 'snapshots') { tab = 'insights'; query.set('view', 'snapshots'); }
   if (query.get('new') === 'asset') { history.replaceState(null, '', '#/wealth'); setTimeout(() => openAddPicker('asset'), 50); }
@@ -93,8 +95,8 @@ function assetAlloc(el) {
     ${tSum !== 100 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>
   <section class="panel"><h3 style="margin-bottom:.75rem">Current allocation</h3>
     ${total ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} categor${off.length > 1 ? 'ies are' : 'y is'} off by over ${pct(thr)}.` : 'Balanced. Every category is within ' + pct(thr) + ' of its target.'}</span></div>` : '<p class="muted small">Add assets to see your allocation.</p>'}
-    ${total ? `${(() => { const sr = rows.find(r => r.c === allocUI.sel); return donut(rows.map(r => ({ label: r.c, value: r.cur, color: allocUI.sel && allocUI.sel !== r.c ? 'color-mix(in srgb, ' + CLASS_COLORS[r.c] + ' 30%, var(--card))' : CLASS_COLORS[r.c] })), sr ? inr(sr.cur) : inr(total), sr ? `${sr.c} · ${pct(sr.act, 1)}` : 'Total'); })()}
-    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<div class="legend-row ${allocUI.sel && allocUI.sel !== r.c ? 'dim' : ''} ${allocUI.sel === r.c ? 'sel' : ''}" data-lsel="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span></div>`).join('')}</div>
+    ${total ? `<div class="donut-box">${donut(rows.map(r => ({ label: r.c, value: r.cur, color: CLASS_COLORS[r.c] })), inr(total), 'Total')}
+    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<div class="legend-row" data-k="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span></div>`).join('')}</div></div>
     <div class="tva"><h3 style="margin-bottom:.25rem">Target vs Actual</h3>
       ${rows.map(r => `<div class="tva-row" data-tva="${esc(r.c)}"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted' + (allocUI.open.has(r.c) ? ' rot' : ''))}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
         <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b><span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span></span></div>
@@ -110,7 +112,6 @@ function assetAlloc(el) {
     ${rows.filter(r => Math.abs(r.gap) <= 0.02 && r.tgt).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.c)} on target</b><p>Well within your target range.</p></div></div>`).join('')}</section>` : ''}`;
   el.addEventListener('click', e => {
     const tv = e.target.closest('[data-tva]')?.dataset.tva; if (tv) { allocUI.open.has(tv) ? allocUI.open.delete(tv) : allocUI.open.add(tv); return assetAlloc(el); }
-    const ls = e.target.closest('[data-lsel]')?.dataset.lsel; if (ls) { allocUI.sel = allocUI.sel === ls ? null : ls; return assetAlloc(el); }
   }, { once: true });
   el.querySelector('[data-edit]').onclick = () => sheet('Target allocation', `<form class="form" id="ta">
     ${ASSET_CLASSES.map(c => `<label>${esc(c)} %<input name="${esc(c)}" type="number" min="0" max="100" step="any" value="${targets[c] || 0}"></label>`).join('')}

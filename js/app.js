@@ -23,8 +23,8 @@ const main = () => document.getElementById('main');
 
 function route() {
   const [path, qs] = (location.hash.slice(2) || '').split('?');
-  const [page, sub] = path.split('/');
-  return { page: ROUTES[page] ? page : '', sub: sub || '', query: new URLSearchParams(qs || '') };
+  const [page, sub, id] = path.split('/');
+  return { page: ROUTES[page] ? page : '', sub: sub || '', id: id ? decodeURIComponent(id) : '', query: new URLSearchParams(qs || '') };
 }
 
 function render(animate = false) {
@@ -40,7 +40,7 @@ function render(animate = false) {
   if (empty && S.getBackend()?.name === 'google' && ['syncing', 'saving'].includes(S.status.state)) {
     el.innerHTML = `<div class="skel" style="height:11rem;margin-top:.75rem"></div><div class="skel" style="height:5rem"></div><div class="skel" style="height:8rem"></div><div class="skel" style="height:14rem"></div>`;
   } else {
-    try { const out = ROUTES[r.page].render(el, { sub: r.sub, query: r.query, app }); out?.catch?.(pageError); }
+    try { const out = ROUTES[r.page].render(el, { sub: r.sub, id: r.id, query: r.query, app }); out?.catch?.(pageError); }
     catch (e) { pageError(e); }                                     // a broken page must never stop syncing
   }
   renderStatus(); shellIcons();

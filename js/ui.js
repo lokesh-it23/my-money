@@ -77,7 +77,8 @@ export function sparkline(values, w = 300, h = 60, color = 'var(--brand)', label
   const pts = values.map((v, i) => [i / (values.length - 1) * w, h - 4 - (v - min) / r * (h - 8)]);
   const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="spark" aria-hidden="true">
-    <path d="${d}L${w},${h}L0,${h}Z" fill="${color}" opacity=".08"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <defs><linearGradient id="sg${sparkline.n = (sparkline.n || 0) + 1}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".22"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${d}L${w},${h}L0,${h}Z" fill="url(#sg${sparkline.n})"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>
     <circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="3" fill="${color}"/>
     ${labels ? hits(pts, w, h, i => `${labels[i]}: ${inr(values[i])}`) : ''}</svg>`;
 }
@@ -102,10 +103,10 @@ export function formData(form) {
 }
 
 /** Line chart with y labels. points: [{label, value}] */
-export function lineChart(points, { h = 170, color = 'var(--brand)', fmt = v => inr(v) } = {}) {
+export function lineChart(points, { h = 170, color = 'var(--brand)', fmt = v => inr(v), dots = true, marker = -1, zero = false } = {}) {
   if (points.length < 2) return '<p class="muted small">Not enough data yet.</p>';
   const w = 360, pad = { l: 50, r: 8, t: 8, b: 20 };
-  const vals = points.map(p => p.value), min = Math.min(...vals), max = Math.max(...vals), rng = max - min || Math.abs(max) || 1;
+  const vals = points.map(p => p.value), min = zero ? Math.min(0, ...vals) : Math.min(...vals), max = Math.max(...vals), rng = max - min || Math.abs(max) || 1;
   const x = i => pad.l + i / (points.length - 1) * (w - pad.l - pad.r);
   const y = v => pad.t + (1 - (v - min) / rng) * (h - pad.t - pad.b);
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
@@ -115,9 +116,23 @@ export function lineChart(points, { h = 170, color = 'var(--brand)', fmt = v => 
     ${ticks.map(t => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pad.l - 6}" y="${y(t) + 4}" text-anchor="end" class="axis">${esc(fmt(t))}</text>`).join('')}
     <path d="${d}L${x(points.length - 1)},${h - pad.b}L${x(0)},${h - pad.b}Z" fill="${color}" opacity=".08"/>
     <path d="${d}" fill="none" stroke="${color}" stroke-width="2"/>
-    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.value)}" r="2.5" fill="${color}"/>`).join('')}
+    ${dots ? points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.value)}" r="2.5" fill="${color}"/>`).join('') : ''}
+    ${marker >= 0 ? `<line x1="${x(marker)}" x2="${x(marker)}" y1="${pad.t}" y2="${h - pad.b}" stroke="var(--muted)" stroke-dasharray="3 3" opacity=".7"/>` : ''}
     ${hits(points.map((p, i) => [x(i), y(p.value)]), w, h, i => `${points[i].label}: ${fmt(points[i].value)}`, pad)}
-    ${points.map((p, i) => i % step === 0 || i === points.length - 1 ? `<text x="${x(i)}" y="${h - 6}" text-anchor="middle" class="axis">${esc(p.label)}</text>` : '').join('')}
+    ${points.map((p, i) => (i % step === 0 && points.length - 1 - i >= step / 2) || i === points.length - 1 ? `<text x="${x(i)}" y="${h - 6}" text-anchor="${i === points.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'}" class="axis">${esc(p.label)}</text>` : '').join('')}
+  </svg>`;
+}
+
+/** Stacked column chart. bars: [{label, parts: [{name, value, color}]}] */
+export function stackChart(bars, { h = 170, fmt = v => inr(v), every = 1 } = {}) {
+  const w = 360, pad = { l: 44, r: 4, t: 8, b: 20 };
+  const tot = b => b.parts.reduce((s, p) => s + p.value, 0), max = Math.max(1, ...bars.map(tot));
+  const bw = (w - pad.l - pad.r) / bars.length, y = v => pad.t + (1 - v / max) * (h - pad.t - pad.b);
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Stacked bar chart">
+    ${[0, 0.5, 1].map(f => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/><text x="${pad.l - 6}" y="${y(max * f) + 4}" text-anchor="end" class="axis">${esc(fmt(max * f))}</text>`).join('')}
+    ${bars.map((b, i) => { let acc = 0; return `<rect class="hit-bar" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${h - pad.t - pad.b}" fill="transparent" data-tip="${esc(b.label)}: ${esc(b.parts.map(p => `${p.name} ${fmt(p.value)}`).join(' · '))}" data-dot="${pad.l + i * bw + bw / 2},${y(tot(b))}"/>
+      ${b.parts.map(p => { const y0 = y(acc), y1 = y(acc += p.value); return `<rect x="${pad.l + i * bw + bw * 0.12}" y="${y1}" width="${bw * 0.76}" height="${Math.max(0, y0 - y1)}" fill="${p.color}" pointer-events="none"/>`; }).join('')}
+      ${i % every === 0 || i === bars.length - 1 ? `<text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>` : ''}`; }).join('')}
   </svg>`;
 }
 
@@ -145,10 +160,26 @@ export function donut(parts, centerTop = '', centerBottom = '') {
     const P = (rad, ang) => `${cx + rad * Math.cos(ang)},${cy + rad * Math.sin(ang)}`;
     const d = `M${P(R, a)}A${R},${R} 0 ${large} 1 ${P(R, a2)}L${P(r, a2)}A${r},${r} 0 ${large} 0 ${P(r, a)}Z`;
     const mid = (a + a2) / 2; a = a2 + 0.0001;
-    return `<path class="arc" d="${d}" fill="${p.color}" data-tip="${esc(p.label)}: ${esc(inr(p.value))} · ${(p.value / total * 100).toFixed(1)}%" data-dot="${cx + R * Math.cos(mid)},${cy + R * Math.sin(mid)}"/>`;
+    return `<path class="arc" d="${d}" fill="${p.color}" data-k="${esc(p.key || p.label)}" data-c1="${esc(p.label)}" data-c2="${esc(inr(p.value))} · ${(p.value / total * 100).toFixed(1)}%" data-tip="${esc(p.label)}: ${esc(inr(p.value))} · ${(p.value / total * 100).toFixed(1)}%" data-dot="${cx + R * Math.cos(mid)},${cy + R * Math.sin(mid)}"/>`;
   }).join('');
   return `<svg viewBox="0 0 160 160" class="donut" role="img" aria-label="Donut chart">${arcs}
-    <text x="80" y="78" text-anchor="middle" class="donut-t">${esc(centerTop)}</text><text x="80" y="96" text-anchor="middle" class="axis">${esc(centerBottom)}</text></svg>`;
+    <text x="80" y="78" text-anchor="middle" class="donut-t" data-def="${esc(centerTop)}">${esc(centerTop)}</text><text x="80" y="96" text-anchor="middle" class="axis" data-def="${esc(centerBottom)}">${esc(centerBottom)}</text></svg>`;
+}
+
+// Hovering (or tapping) a slice or a legend row with the same data-k inside a .donut-box highlights it and fades the rest.
+function donutFocus(box, k) {
+  box.classList.toggle('hl', !!k);
+  box.querySelectorAll('[data-k]').forEach(n => n.classList.toggle('on', n.dataset.k === k));
+  const svg = box.querySelector('svg.donut'); if (!svg) return;
+  const [t1, t2] = svg.querySelectorAll('text'), arc = k && svg.querySelector(`.arc[data-k="${CSS.escape(k)}"]`);
+  t1.textContent = arc ? arc.dataset.c1 : t1.dataset.def; t2.textContent = arc ? arc.dataset.c2 : t2.dataset.def;
+}
+if (typeof document !== 'undefined' && !window.__donutHover) {
+  window.__donutHover = true;
+  document.addEventListener('pointerover', e => { const box = e.target.closest?.('.donut-box'); if (!box) return; const k = e.target.closest('[data-k]')?.dataset.k || null; if (e.pointerType === 'mouse') donutFocus(box, k); });
+  document.addEventListener('pointerout', e => { const box = e.target.closest?.('.donut-box'); if (box && e.pointerType === 'mouse' && !box.contains(e.relatedTarget)) donutFocus(box, null); });
+  document.addEventListener('click', e => { const box = e.target.closest?.('.donut-box'); if (!box) return; const k = e.target.closest('[data-k]')?.dataset.k || null;
+    if (k && !e.target.closest('a,button')) donutFocus(box, box.classList.contains('hl') && box.querySelector('.on')?.dataset.k === k ? null : k); });
 }
 
 export const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#e2672a', 'Commodities': '#d4a20b', 'Cash & Savings': '#57606a',

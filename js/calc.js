@@ -290,3 +290,33 @@ export function essentials() {
   return { income, expense, savings, age, ef, emi, months: months.length, checks, score, autoIncome: sum.income / n, autoExpense: sum.spending / n };
 }
 export const grade = s => s >= 80 ? 'Healthy' : s >= 50 ? 'Needs work' : 'At risk';
+
+// ── Loan terms (principal, rate, start, due date) ───────────────────
+const addMo = (iso, n) => {   // pure date arithmetic: no time zones involved
+  let [y, m, d] = iso.split('-').map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1;
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate(); return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(d, dim)).padStart(2, '0')}`; };
+const monthsBetween = (a, b) => { const x = new Date(a), y = new Date(b); return (y.getFullYear() - x.getFullYear()) * 12 + y.getMonth() - x.getMonth(); };
+/** Full schedule from the loan's terms, or null when terms are missing. EMI is worked out from principal, rate and tenure, like the bank's. */
+export function loanTerms(l) {
+  const P = Number(l.principal) || 0, rate = Number(l.interest_rate) || 0, start = l.start_date, end = l.due_date;
+  if (!P || !start || !end || end <= start) return null;
+  const first = l.first_emi_date || addMo(start, 1);
+  const n = Math.max(1, monthsBetween(first, end) + 1), r = rate / 1200;
+  const emi = r ? P * r / (1 - Math.pow(1 + r, -n)) : P / n;
+  const rows = []; let bal = P;
+  for (let k = 1; k <= n; k++) { const int = bal * r, prin = k === n ? bal : Math.min(emi - int, bal); bal = Math.max(0, bal - prin); rows.push({ k, date: addMo(first, k - 1), emi: int + prin, interest: int, principal: prin, balance: bal }); }
+  const t = today(), past = rows.filter(x => x.date <= t).length;
+  const interest = rows.reduce((s, x) => s + x.interest, 0);
+  return { P, rate, emi, n, rows, past, interest, payable: P + interest, first, next: rows[past]?.date || null, start, end };
+}
+/** Prepayment on the scheduled path: extra paid once (now) or every `every` months, applied after the current instalment. */
+export function loanPrepay(T, extra, every = 0, mode = 'tenure') {
+  const r = T.rate / 1200; let bal = T.past ? T.rows[T.past - 1].balance : T.P, emi = T.emi, interest = T.rows.slice(0, T.past).reduce((s, x) => s + x.interest, 0), paid = 0, k = T.past;
+  const take = x => { const v = Math.min(x, bal); bal -= v; paid += v; };
+  take(extra);
+  if (mode === 'emi') { const left = T.n - k; emi = r ? bal * r / (1 - Math.pow(1 + r, -left)) : bal / Math.max(1, left); }
+  let lastDate = T.rows[Math.max(0, k - 1)]?.date || T.first;
+  while (bal > 0.5 && k < T.n + 600) { k++; const int = bal * r; interest += int; bal = Math.max(0, bal - Math.min(emi - int, bal)); lastDate = addMo(T.first, k - 1);
+    if (every && bal > 0.5 && (k - T.past) % every === 0) take(extra); }
+  return { months: k, saved: T.interest - interest, interest, paid, end: lastDate, emi };
+}

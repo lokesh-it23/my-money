@@ -343,6 +343,20 @@ function planSheet(m, cats, plan) {
 }
 
 // ── Insights ────────────────────────────────────────────────────────
+/** Short observations shown one at a time, like FinBoom's insight cards. */
+function insightList(t, left, exp, spends) {
+  const out = [];
+  if (t.income) out.push(left >= 0
+    ? { tone: 'blue', icon: 'bulb', html: `<b>${inr(left)} (${pct(left / t.income)}) of income is left over.</b> That's income minus spending and investments, so it's still in your accounts or went somewhere not logged yet. If you invested it, pick "Investment" as the category.` }
+    : { tone: 'red', icon: 'alert', html: `<b>You spent and invested ${inr(-left)} more than you earned.</b> Check for big one-off costs or income that wasn't logged.` });
+  if (t.income) { const r = t.invested / t.income; out.push(r >= 0.2
+    ? { tone: 'green', icon: 'bulb', html: `<b>${pct(r)} invested this period.</b> Keep it consistent and let compounding do the rest.` }
+    : { tone: 'amber', icon: 'bulb', html: `<b>Only ${pct(r)} of income was invested.</b> Aim for 20% or more; an automatic SIP right after payday makes it easy.` }); }
+  if (exp.length && t.spending) { const [c, v] = exp[0]; if (v / t.spending >= 0.4) out.push({ tone: 'amber', icon: 'alert', html: `<b>${esc(c)} is ${pct(v / t.spending)} of your spending.</b> Tap to see every ${esc(c)} entry.`, go: `#/money?type=Expense&category=${encodeURIComponent(c)}` }); }
+  const big = [...spends].sort((a, b) => b.amount - a.amount)[0];
+  if (big && t.spending && big.amount / t.spending >= 0.25) out.push({ tone: 'blue', icon: 'bulb', html: `<b>One expense made up ${pct(big.amount / t.spending)} of spending:</b> ${esc(big.description || C.categoryOf(big))}, ${inr(big.amount)}.` });
+  return out;
+}
 function periodRange() {
   const m = C.ym();
   switch (state.period) {
@@ -377,12 +391,14 @@ function insights(root) {
     <button class="pill-btn ${state.iAccs ? 'on' : ''}" data-iaccs>${icon('money', 'icon-svg i14')} <span class="truncate">${state.iAccs ? `${state.iAccs.size} account${state.iAccs.size === 1 ? '' : 's'}` : 'All accounts'}</span> ${icon('chev', 'icon-svg i12')}</button>
     <button class="pill-btn ${state.iCats ? 'on' : ''}" data-icats>${lucide('tag', 'icon-svg i14')} <span class="truncate">${state.iCats ? `${state.iCats.size} categor${state.iCats.size === 1 ? 'y' : 'ies'}` : 'All categories'}</span> ${icon('chev', 'icon-svg i12')}</button></div>
   ${state.period === 'Custom' ? `<div class="grid2 form"><label>From<input type="date" id="cf" value="${state.from || C.monthStart(C.ym())}"></label><label>To<input type="date" id="ct" value="${state.to || C.today()}"></label></div>` : ''}
-  <div class="stat-grid">
-    <div class="stat"><span class="eyebrow">Total income</span><b class="pos">${inr(t.income)}</b><span class="small muted">${inr(t.income / n)}/mo</span></div>
-    <div class="stat"><span class="eyebrow">Total expenses</span><b class="neg">${inr(t.spending)}</b><span class="small muted">${inr(t.spending / n)}/mo</span></div>
-    <div class="stat"><span class="eyebrow">Total invested</span><b>${inr(t.invested)}</b><span class="small muted">${inr(t.invested / n)}/mo · ${pct(t.income ? t.invested / t.income : 0)} of income</span></div></div>
-  ${t.income && !sessionStorage.getItem('mm_ins_x_' + from + to) ? `<section class="card insight-card"><button class="mini ins-x" data-insx aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button><span class="ins-ic">${icon('bulb', 'icon-svg i16')}</span><div class="grow" data-ins-go><p>${left >= 0 ? `<b>${inr(left)} (${pct(left / t.income)})</b> of income is left over. That's income minus spending and investments, so it's still in your accounts or went somewhere not logged yet. If you invested it, pick "Investment" as the category.`
-    : `You spent and invested <b>${inr(-left)}</b> more than you earned in this period.`}</p><p class="small"><b>${pct(t.invested / t.income)}</b> invested this period. <span class="arrow-link">See transactions ${icon('chevr', 'icon-svg i12')}</span></p></div></section>` : ''}
+  <div class="mi-stats">
+    <div class="mi-stat"><span class="mi-ic pos-bg">${icon('trendup', 'icon-svg i18')}</span><div><span class="xs muted">Total Income</span><b class="pos">${inr(t.income)}</b><span class="xs muted">${inr(t.income / n)}/mo</span></div></div>
+    <div class="mi-stat"><span class="mi-ic neg-bg">${icon('trenddown', 'icon-svg i18')}</span><div><span class="xs muted">Total Expenses</span><b class="neg">${inr(t.spending)}</b><span class="xs muted">${inr(t.spending / n)}/mo</span></div></div>
+    <div class="mi-stat"><span class="mi-ic blue-bg">${lucide('briefcase', 'icon-svg i18')}</span><div><span class="xs muted">Total Invested</span><b class="blue">${inr(t.invested)}</b><span class="xs muted">${inr(t.invested / n)}/mo · ${pct(t.income ? t.invested / t.income : 0)} of income</span></div></div></div>
+  ${(() => { const ins = insightList(t, left, exp, spends); const hidden = sessionStorage.getItem('mm_ins_x_' + from + to); if (!ins.length || hidden) return '';
+    const k = (state.insIdx || 0) % ins.length, it = ins[k];
+    return `<div class="ins-stack ${ins.length > 1 ? 'more' : ''}"><section class="insight-card tone-${it.tone}" data-ins-go="${esc(it.go || '')}"><span class="ins-ic">${icon(it.icon, 'icon-svg i16')}</span><p class="grow">${it.html}</p>
+      <span class="ins-act">${ins.length > 1 ? `<button class="mini" data-insn aria-label="Next insight">${icon('chevr', 'icon-svg i14')}</button>` : ''}<button class="mini" data-insx aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></span></section></div>`; })()}
   <section class="card"><div class="row between"><span class="label">Spending · last 6 months</span><span class="xs muted">tap a bar</span></div>${barChart(trend, { h: 150, color: 'var(--neg)' })}</section>
   <section class="card"><p class="eyebrow">Expenses by category · % of expenses</p>
     ${exp.length ? `<p class="mid">${inr(t.spending)}</p>${exp.map(([c, v], i) => `<div class="cat-line" data-cat="${esc(c)}"><div class="kv small" style="margin-top:.5rem"><span class="row" style="gap:.5rem">${catBadge(c, 'Expense', 'sm')} ${esc(c)}</span><span><b>${pct(v / t.spending)}</b> ${inr(v)} ${icon('chevr', 'icon-svg i12 muted')}</span></div>${bar(v / t.spending, PALETTE[i % PALETTE.length], `${c}: ${inr(v)} · ${pct(v / t.spending)}`)}</div>`).join('')}` : '<p class="muted">No spending in this period.</p>'}</section>
@@ -408,7 +424,8 @@ function insights(root) {
     if (cb) return checklist(cb, 'Categories', [{ group: 'Expense' }, ...S.categories('expense').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Expense', 'sm') })),
       { group: 'Income' }, ...S.categories('income').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Income', 'sm') }))], state.iCats, v => { state.iCats = v; insights(root); });
     if (e.target.closest('[data-insx]')) { sessionStorage.setItem('mm_ins_x_' + from + to, '1'); return insights(root); }
-    if (e.target.closest('[data-ins-go]')) { location.hash = `#/money?type=All&category=&from=${from}&to=${to}`; return; }
+    if (e.target.closest('[data-insn]')) { state.insIdx = (state.insIdx || 0) + 1; return insights(root); }
+    const ig = e.target.closest('[data-ins-go]'); if (ig) { const g = ig.dataset.insGo; location.hash = g ? g : `#/money?type=All&category=&from=${from}&to=${to}`; return; }
     const cat = e.target.closest('[data-cat]')?.dataset.cat;
     if (cat) { const list = txs.filter(x => C.categoryOf(x) === cat).sort((a, b) => b.date.localeCompare(a.date)), sum = list.reduce((s, x) => s + Number(x.amount), 0);
       return sheet(cat, `<p class="muted small">${esc(label)} · ${list.length} entr${list.length === 1 ? 'y' : 'ies'} · <b>${inr(sum, { full: true })}</b></p>

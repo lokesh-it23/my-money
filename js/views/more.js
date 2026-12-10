@@ -54,9 +54,27 @@ function rulesSheet() {
 }
 
 export function render(root, ctx) {
-  const subs = { goals: goals.render, essentials: essentials.render, calculators: calculators.render, settings: M.renderSettings, help: M.renderHelp };
+  const subs = { activity: renderActivity, goals: goals.render, essentials: essentials.render, calculators: calculators.render, settings: M.renderSettings, help: M.renderHelp };
   if (subs[ctx.sub]) return subs[ctx.sub](root, ctx);
   M.renderMorePage(root, ctx.app);
+}
+
+/** All recent activity: transactions, trades, new holdings and loans, snapshots. */
+async function renderActivity(root) {
+  const { activity } = await import('./overview.js');
+  const list = activity(300);
+  const groups = {}; for (const x of list) (groups[x.date.slice(0, 7)] ||= []).push(x);
+  root.innerHTML = `<a class="back-link" href="#/">← Overview</a><h1 style="margin:.25rem 0 0">Activity</h1><p class="page-sub">Everything you added or changed, newest first</p>
+    ${Object.entries(groups).map(([m, l]) => `<p class="label" style="margin:1rem 0 .375rem">${new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</p>
+      <section class="card p0"><ul class="list recent" style="padding:0 1rem">${l.map(x => `<li ${x.attr}><span class="act-ic ${x.tone}">${x.ic}</span>
+        <div class="grow" style="min-width:0"><div class="truncate">${esc(x.title)}</div><span class="xs muted">${esc(x.kind)} · ${new Date(x.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>
+        <b class="${x.tone === 'pos' ? 'pos' : ''}" style="white-space:nowrap">${x.amt}</b></li>`).join('')}</ul></section>`).join('') || '<section class="card center"><p class="muted">Nothing yet.</p></section>'}`;
+  root.onclick = async e => {
+    const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) { const { openTxForm } = await import('./txform.js'); return openTxForm(S.get('Transactions', tx)); }
+    const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) { location.hash = `#/wealth/asset/${as}`; return; }
+    if (e.target.closest('[data-loan]')) location.hash = `#/wealth/loan/${e.target.closest('[data-loan]').dataset.loan}`;
+    if (e.target.closest('[data-snapshot]')) location.hash = '#/wealth?tab=insights&view=snapshots';
+  };
 }
 
 /** Money → Settings: recurring, categories, rules, budget rules. */

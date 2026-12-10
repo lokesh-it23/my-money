@@ -18,7 +18,7 @@ export function activity(n = 5) {
   const ev = [];
   for (const t of S.all('Transactions')) ev.push({ date: t.date, at: t.created_at || '', title: t.description || C.categoryOf(t), kind: t.type === 'Transfer' ? 'Transfer' : C.categoryOf(t) || t.type,
     ic: icon(t.type === 'Income' ? 'down' : t.type === 'Transfer' ? 'swap' : 'up', 'icon-svg i16'), tone: t.type === 'Income' ? 'pos' : 'muted', amt: amt(t.amount, t.type === 'Income' ? '+ ' : t.type === 'Expense' ? '− ' : ''), attr: `data-tx="${t.id}"` });
-  for (const tr of S.all('Trades')) { if (tr.note === 'Opening position') continue; const a = S.get('Assets', tr.asset_id); if (!a) continue;
+  for (const tr of S.all('Trades')) { if (tr.note === 'Opening position' || tr.tx_id) continue; const a = S.get('Assets', tr.asset_id); if (!a) continue;
     const k = { buy: a.asset_type === 'Loan Given' ? 'Lent more' : 'Bought', sell: 'Sold', repay: 'Repayment received', dividend: 'Dividend' }[tr.kind] || tr.kind;
     ev.push({ date: tr.date, at: tr.created_at || '', title: `${k} · ${a.name}`, kind: Number(tr.units) ? `${Number(tr.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} units` : 'Trade',
       ic: icon(tr.kind === 'buy' ? 'trend' : 'down', 'icon-svg i16'), tone: tr.kind === 'buy' ? 'blue' : 'pos', amt: amt(tr.amount), attr: `data-asset="${a.id}"` }); }
@@ -73,14 +73,22 @@ export function render(root) {
   const snaps = C.snapshots();
   const last = [...snaps].reverse().find(s => s.date < C.today()) || null;
   const change = last ? w.netWorth - last.net_worth : null;
-  const series = [...snaps.map(s => s.net_worth), ...(snaps.at(-1)?.date === C.today() ? [] : [w.netWorth])];
   const dlabel = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' });
-  const slabels = [...snaps.map(s => dlabel(s.date)), ...(snaps.at(-1)?.date === C.today() ? [] : ['Today'])];
+  let pts = [...snaps.map(s => ({ d: s.date, v: Number(s.net_worth) })), ...(snaps.at(-1)?.date === C.today() ? [] : [{ d: C.today(), v: w.netWorth }])];
+  const estimated = pts.length < 3;
+  if (estimated) {   // too few snapshots: estimate month-end net worth from cash flow (income − spending), so the card is never empty
+    const est = []; let nw = w.netWorth;
+    for (let k = 0; k < 6; k++) { const mm = C.addMonths(C.ym(), -k); const end = k ? C.monthRange(mm)[1] : C.today(); est.unshift({ d: end, v: nw });
+      const tt = C.totals(C.txInRange(...C.monthRange(mm))); nw -= tt.income - tt.spending; }
+    pts = [...est.filter(e => !snaps.length || e.d < snaps[0].date), ...pts.filter(p => p.d !== C.today()), { d: C.today(), v: w.netWorth }];
+  }
+  const series = pts.map(p => p.v), slabels = pts.map(p => p.d === C.today() ? 'Today' : dlabel(p.d));
+  const prev2 = snaps.length >= 2 ? snaps.at(-2) : null;
   const m = C.ym();
   const t = C.totals(C.txInRange(...C.monthRange(m)));
   const budgets = S.all('Budgets').filter(b => b.month === m);
   const budgetTotal = budgets.reduce((a, b) => a + (Number(b.amount) || 0), 0);
-  const recent = activity(5);
+  const recent = activity(3);
   const assetShare = w.assets + w.liabilities ? w.assets / (w.assets + w.liabilities) : 1;
   const classes = Object.entries(w.byClass).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const liabs = Object.entries(w.byLiab).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
@@ -100,10 +108,11 @@ export function render(root) {
   <section class="card">
     <div class="row between start" style="margin-bottom:.75rem"><span class="label">Net worth · ₹ INR</span><span class="xs muted">Values as of ${snapDate}</span></div>
     <p class="big">${inr(w.netWorth)}</p>
-    ${change !== null ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">vs last snapshot</span></div>`
+    ${change !== null ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">${prev2 && last === snaps.at(-1) ? 'between last 2 snapshots' : 'since last snapshot'}</span></div>`
       : '<div class="nw-change"><span class="xs muted">Take a snapshot to track change over time</span></div>'}
-    ${series.length > 1 ? sparkline(series, 300, 60, 'var(--brand)', slabels) : ''}
-    ${series.length > 1 ? `<div class="date-row"><span>${snaps[0] ? new Date(snaps[0].date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</span><span>${snapDate}</span></div>` : ''}
+    ${series.length > 1 ? sparkline(series, 300, 80, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) : ''}
+    ${series.length > 1 ? `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` : ''}
+    ${estimated ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : ''}
     <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">View history →</a></div>
   </section>
 
@@ -127,7 +136,7 @@ export function render(root) {
   </section>
 
   <section class="card p0">
-    <div class="row between base" style="padding:1rem 1rem .25rem"><span class="label">Recent activity</span><a class="arrow-link" href="#/money">All →</a></div>
+    <div class="row between base" style="padding:1rem 1rem .25rem"><span class="label">Recent activity</span><a class="arrow-link" href="#/more/activity">All →</a></div>
     ${recent.length ? `<ul class="list recent" style="padding:0 1rem .5rem">${recent.map(x => `<li ${x.attr}>
       <span class="act-ic ${x.tone}">${x.ic}</span>
       <div class="grow"><div class="truncate">${esc(x.title)}</div><span class="xs muted">${esc(x.kind)} · ${relTime(x.date)}</span></div>
@@ -185,7 +194,7 @@ export function render(root) {
     if (act === 'snap') takeSnapshot();
     const tx = e.target.closest('[data-tx]')?.dataset.tx;
     if (tx) openTxForm(S.get('Transactions', tx));
-    const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) location.hash = '#/wealth?tab=liabilities';
+    const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) location.hash = `#/wealth/loan/${ln}`;
     if (e.target.closest('[data-snapshot]')) location.hash = '#/wealth?tab=insights&view=snapshots';
   };
 }
