@@ -1,7 +1,7 @@
 // Demo backend: same interface as the Google backend, but data lives only in this browser.
 import { TABS, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION } from './schema.js';
 
-const KEY = 'mm_demo_db';
+const KEY = 'mm_demo_db_v2';
 export const name = 'demo';
 export const isConfigured = () => true;
 export const sheetUrl = () => null;
@@ -55,7 +55,7 @@ function seed() {
   tx(daysAgo(0), 'Expense', 'Utilities', 'Electricity + broadband', 4300, 'acc_hdfc', { source: 'Recurring' });
   const asset = (id, name, category, asset_type, invested, current_value, extra = {}) => ({ id, name, category, asset_type, units: '', avg_price: '',
     bought_on: '', invested, current_value, currency: 'INR', ticker: '', account_id: '', geography: 'India', count_monthly_investment: false,
-    emergency_fund: false, exclude_allocation: false, tags: '', notes: '', created_at: now, updated_at: now, ...extra });
+    emergency_fund: false, exclude_allocation: false, interest_rate: '', maturity_date: '', counterparty: '', expected_back: '', realized_gain: 0, status: 'active', tags: '', notes: '', created_at: now, updated_at: now, ...extra });
   s.Assets = [asset('as_flat', '2BHK, Whitefield', 'Real Estate', 'Property', 5000000, 6500000),
     asset('as_nifty', 'UTI Nifty 50 Index Fund', 'Equity', 'Equity Mutual Fund', 610000, 862000, { count_monthly_investment: true }),
     asset('as_epf', 'EPF / VPF', 'Debt', 'EPF / VPF', 781000, 781000),
@@ -63,26 +63,29 @@ function seed() {
     asset('as_ppf', 'PPF (SBI)', 'Debt', 'PPF', 523000, 523000),
     asset('as_nasdaq', 'Motilal Oswal Nasdaq 100 FoF', 'Equity', 'Equity Mutual Fund', 310000, 420000, { geography: 'USA' }),
     asset('as_hdfcb', 'HDFC Bank (250 shares)', 'Equity', 'Direct Stock', 180750, 241750, { units: 250, avg_price: 723 }),
-    asset('as_fd', 'SBI Fixed Deposit', 'Debt', 'Bank FD', 500000, 500000, { emergency_fund: true }),
+    asset('as_fd', 'SBI Fixed Deposit', 'Debt', 'Bank FD', 500000, 500000, { emergency_fund: true, interest_rate: 7.1, bought_on: '2025-12-01', maturity_date: '2028-12-01' }),
+    asset('as_ravi', 'Loan to Ravi', 'Debt', 'Loan Given', 20000, 12000, { counterparty: 'Ravi', bought_on: monthDay(4, 12), expected_back: monthDay(-3, 1), count_monthly_investment: false }),
     asset('as_sgb', 'Sovereign Gold Bond', 'Commodities', 'Digital (ETF / SGB / MF)', 250000, 318000)];
-  const liab = (id, name, type, outstanding, interest_rate, emi, start_date, principal) => ({ id, name, type, currency: 'INR', outstanding,
-    interest_rate, emi, start_date, principal, due_date: '', first_emi_date: '', notes: '', created_at: now, updated_at: now });
-  s.Liabilities = [liab('li_home', 'SBI Home Loan', 'Home Loan', 3820000, 8.5, 38500, '2019-06-15', 4500000),
-    liab('li_car', 'Car Loan (Axis)', 'Vehicle Loan', 418000, 9.2, 13200, '2023-03-01', 750000)];
+  const liab = (id, name, type, outstanding, interest_rate, emi, start_date, principal, lender) => ({ id, name, type, lender, currency: 'INR', outstanding,
+    interest_rate, emi, start_date, principal, due_date: '', first_emi_date: '', account_id: 'acc_hdfc', status: 'active', notes: '', created_at: now, updated_at: now });
+  s.Liabilities = [liab('li_home', 'SBI Home Loan', 'Home Loan', 3820000, 8.5, 38500, '2019-06-15', 4500000, 'SBI'),
+    liab('li_car', 'Car Loan (Axis)', 'Vehicle Loan', 418000, 9.2, 13200, '2023-03-01', 750000, 'Axis Bank')];
   const nwNow = 6800000;
   s.Snapshots = Array.from({ length: 8 }, (_, i) => ({ id: `sn_demo${i}`, date: monthDay(8 - i, 10),
-    net_worth: Math.round(nwNow * (0.88 + i * 0.015)), total_assets: '', total_liabilities: '', note: '', created_at: now, updated_at: now }));
+    net_worth: Math.round(nwNow * (0.88 + i * 0.015)), total_assets: Math.round(nwNow * (0.88 + i * 0.015) + 4300000), total_liabilities: 4300000, breakdown: '', note: i === 0 ? 'Year start' : i === 5 ? 'Bonus received' : '', created_at: now, updated_at: now }));
   s.Goals = [
     { id: 'go_ef', name: 'Emergency fund', template: 'Emergency Fund', target_amount: 400000, currency: 'INR', target_date: monthDay(-7, 28), track_by: 'Manual', linked_ids: '', saved_manual: 250000, monthly_contribution: 20000, inflation: 0, expected_return: 6, notes: '', created_at: now, updated_at: now },
     { id: 'go_car', name: 'Car upgrade', template: 'Car Purchase', target_amount: 800000, currency: 'INR', target_date: monthDay(-24, 28), track_by: 'Manual', linked_ids: '', saved_manual: 120000, monthly_contribution: 15000, inflation: 6, expected_return: 10, notes: '', created_at: now, updated_at: now },
     { id: 'go_ret', name: 'Retirement corpus', template: 'Retirement Corpus', target_amount: 50000000, currency: 'INR', target_date: '2056-12-31', track_by: 'Net Worth', linked_ids: '', saved_manual: '', monthly_contribution: 45000, inflation: 6, expected_return: 11, notes: '', created_at: now, updated_at: now }];
-  const rec = (id, type, description, category, amount, account_id, frequency, start_date) => ({ id, type, description, category, amount, account_id,
-    frequency, start_date, end_date: '', active: true, tags: '', notes: '', created_at: now, updated_at: now });
-  s.Recurring = [rec('re_sal', 'Income', 'Salary', 'Salary', 168000, 'acc_hdfc', 'Monthly', monthDay(6, 1)),
-    rec('re_rent', 'Expense', 'Rent', 'Housing & Rent', 20000, 'acc_hdfc', 'Monthly', monthDay(6, 1)),
-    rec('re_elec', 'Expense', 'Electricity + broadband', 'Utilities', 4300, 'acc_hdfc', 'Monthly', monthDay(6, 10)),
-    rec('re_ott', 'Expense', 'Netflix + Spotify', 'Subscriptions', 650, 'acc_cc', 'Monthly', monthDay(6, 5)),
-    rec('re_sip', 'Expense', 'Index fund SIPs', 'Investment', 45000, 'acc_hdfc', 'Monthly', monthDay(6, 5))];
+  const rec = (id, type, description, category, amount, account_id, frequency, start_date, last_generated) => ({ id, type, description, category, amount, account_id,
+    frequency, start_date, end_date: '', active: true, asset_id: '', last_generated, tags: '', notes: '', created_at: now, updated_at: now });
+  const d0 = new Date().getDate(), upto = day => monthDay(day <= d0 ? 0 : 1, day);
+  s.Recurring = [rec('re_sal', 'Income', 'Salary', 'Salary', 168000, 'acc_hdfc', 'Monthly', monthDay(6, 1), upto(1)),
+    rec('re_rent', 'Expense', 'Rent', 'Housing & Rent', 20000, 'acc_hdfc', 'Monthly', monthDay(6, 1), upto(1)),
+    rec('re_elec', 'Expense', 'Electricity + broadband', 'Utilities', 4300, 'acc_hdfc', 'Monthly', monthDay(6, 10), upto(10)),
+    rec('re_ott', 'Expense', 'Netflix + Spotify', 'Subscriptions', 650, 'acc_cc', 'Monthly', monthDay(6, 5), upto(5)),
+    rec('re_sip', 'Expense', 'Index fund SIPs', 'Investment', 45000, 'acc_hdfc', 'Monthly', monthDay(6, 5), upto(5)),
+    rec('re_gym', 'Expense', 'Gym membership', 'Personal Care', 1800, 'acc_cc', 'Monthly', monthDay(6, 1), monthDay(1, 1))];
   const ym = iso(new Date()).slice(0, 7);
   s.Budgets = [['Housing & Rent', 20000], ['Groceries', 14000], ['Food & Dining', 9000], ['Transport', 6000], ['Utilities', 5000],
     ['Shopping', 8000], ['Subscriptions', 1000], ['Entertainment', 3000]].map(([category, amount], i) =>

@@ -2,7 +2,10 @@
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** ₹ in Indian short form: ₹65.62L, ₹1.05 Cr, ₹4.3K */
+export const privacy = { hidden: (() => { try { return localStorage.getItem('mm_hide') === '1'; } catch { return false; } })() };
+export function togglePrivacy() { privacy.hidden = !privacy.hidden; try { localStorage.setItem('mm_hide', privacy.hidden ? '1' : '0'); } catch {} }
 export function inr(n, { sign = false, full = false } = {}) {
+  if (privacy.hidden) return '₹ ••••';
   n = Number(n) || 0;
   const neg = n < 0, a = Math.abs(n);
   let s;
@@ -47,6 +50,8 @@ export function sheet(title, bodyHtml, { onMount } = {}) {
   document.body.classList.add('no-scroll');
   const close = () => { wrap.classList.remove('open'); document.body.classList.remove('no-scroll'); setTimeout(() => { wrap.remove(); window.dispatchEvent(new Event('mm:sheetclosed')); }, 250); };
   wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-close]')) close(); });
+  const onKey = e => { if (e.key === 'Escape' && document.body.contains(wrap)) { close(); document.removeEventListener('keydown', onKey); } };
+  document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => wrap.classList.add('open'));
   onMount?.(wrap, close);
   return { el: wrap, close };
@@ -89,3 +94,55 @@ export function formData(form) {
   }
   return d;
 }
+
+/** Line chart with y labels. points: [{label, value}] */
+export function lineChart(points, { h = 170, color = 'var(--brand)', fmt = v => inr(v) } = {}) {
+  if (points.length < 2) return '<p class="muted small">Not enough data yet.</p>';
+  const w = 360, pad = { l: 50, r: 8, t: 8, b: 20 };
+  const vals = points.map(p => p.value), min = Math.min(...vals), max = Math.max(...vals), rng = max - min || Math.abs(max) || 1;
+  const x = i => pad.l + i / (points.length - 1) * (w - pad.l - pad.r);
+  const y = v => pad.t + (1 - (v - min) / rng) * (h - pad.t - pad.b);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
+  const ticks = [0, 0.5, 1].map(f => min + f * rng);
+  const step = Math.ceil(points.length / 6);
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Line chart">
+    ${ticks.map(t => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pad.l - 6}" y="${y(t) + 4}" text-anchor="end" class="axis">${esc(fmt(t))}</text>`).join('')}
+    <path d="${d}L${x(points.length - 1)},${h - pad.b}L${x(0)},${h - pad.b}Z" fill="${color}" opacity=".08"/>
+    <path d="${d}" fill="none" stroke="${color}" stroke-width="2"/>
+    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.value)}" r="2.5" fill="${color}"><title>${esc(p.label)}: ${esc(fmt(p.value))}</title></circle>`).join('')}
+    ${points.map((p, i) => i % step === 0 || i === points.length - 1 ? `<text x="${x(i)}" y="${h - 6}" text-anchor="middle" class="axis">${esc(p.label)}</text>` : '').join('')}
+  </svg>`;
+}
+
+/** Column chart. bars: [{label, value}] */
+export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr(v) } = {}) {
+  const w = 360, pad = { l: 44, r: 4, t: 8, b: 20 };
+  const max = Math.max(1, ...bars.map(b => b.value));
+  const bw = (w - pad.l - pad.r) / bars.length;
+  const y = v => pad.t + (1 - v / max) * (h - pad.t - pad.b);
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Bar chart">
+    ${[0, 0.5, 1].map(f => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/><text x="${pad.l - 6}" y="${y(max * f) + 4}" text-anchor="end" class="axis">${esc(fmt(max * f))}</text>`).join('')}
+    ${bars.map((b, i) => `<rect x="${pad.l + i * bw + bw * 0.18}" y="${y(b.value)}" width="${bw * 0.64}" height="${Math.max(0, h - pad.b - y(b.value))}" rx="3" fill="${b.color || color}"><title>${esc(b.label)}: ${esc(fmt(b.value))}</title></rect>
+      <text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>`).join('')}
+  </svg>`;
+}
+
+/** Donut. parts: [{label, value, color}] */
+export function donut(parts, centerTop = '', centerBottom = '') {
+  const total = parts.reduce((s, p) => s + p.value, 0) || 1;
+  let a = -Math.PI / 2; const R = 70, r = 48, cx = 80, cy = 80;
+  const arcs = parts.filter(p => p.value > 0).map(p => {
+    const a2 = a + p.value / total * Math.PI * 2 - 0.0001;
+    const large = a2 - a > Math.PI ? 1 : 0;
+    const P = (rad, ang) => `${cx + rad * Math.cos(ang)},${cy + rad * Math.sin(ang)}`;
+    const d = `M${P(R, a)}A${R},${R} 0 ${large} 1 ${P(R, a2)}L${P(r, a2)}A${r},${r} 0 ${large} 0 ${P(r, a)}Z`;
+    a = a2 + 0.0001; return `<path d="${d}" fill="${p.color}"><title>${esc(p.label)}</title></path>`;
+  }).join('');
+  return `<svg viewBox="0 0 160 160" class="donut" role="img" aria-label="Donut chart">${arcs}
+    <text x="80" y="78" text-anchor="middle" class="donut-t">${esc(centerTop)}</text><text x="80" y="96" text-anchor="middle" class="axis">${esc(centerBottom)}</text></svg>`;
+}
+
+export const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#e2672a', 'Commodities': '#d4a20b', 'Cash & Savings': '#57606a',
+  'Crypto': '#8e44ad', 'Alternatives': '#c2185b', 'Other': '#95a5a6' };
+export const PALETTE = ['#0f766e', '#3b6fe0', '#e2672a', '#d4a20b', '#8e44ad', '#c2185b', '#0f9d8a', '#57606a', '#95a5a6', '#a16207'];
+export const tabs = (list, active, base) => `<nav class="subnav">${list.map(([k, l]) => `<a href="${base}${k ? (base.includes('?') ? '&' : '?') + k : ''}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</nav>`;

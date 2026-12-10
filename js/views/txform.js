@@ -4,7 +4,7 @@ import { today, categoryOf } from '../calc.js';
 import { sheet, esc, options, formData, toast, confirmBox } from '../ui.js';
 
 export function openTxForm(existing = null, defaults = {}) {
-  const t = existing || { type: defaults.type || 'Expense', date: today(), amount: '', account_id: defaults.account_id || S.all('Accounts')[0]?.id || '',
+  const t = existing || { type: defaults.type || 'Expense', date: today(), amount: '', account_id: defaults.account_id || (S.all('Accounts').find(a => a.is_default && !a.archived) || S.all('Accounts').find(a => !a.archived))?.id || '',
     to_account_id: '', category: '', description: '', tags: '', notes: '', source: 'One-off' };
   const accounts = S.all('Accounts').filter(a => !a.archived || a.id === t.account_id).map(a => [a.id, a.name]);
   const body = `<form id="txf" class="form" autocomplete="off">
@@ -25,6 +25,8 @@ export function openTxForm(existing = null, defaults = {}) {
       <label>Entry<select name="source">${options(['One-off', 'Recurring'], t.source || 'One-off')}</select></label>
     </div>
     <label>Note<input name="notes" value="${esc(t.notes)}"></label>
+    <label class="check"><input type="checkbox" name="exclude_reports" ${t.exclude_reports ? 'checked' : ''}> Leave out of reports <span class="hint">(still changes the account balance)</span></label>
+    ${existing ? '' : '<label class="check" id="rec-wrap"><input type="checkbox" name="make_recurring"> Set as recurring</label>'}
     <p class="hint" id="rule-hint"></p>
     <div class="row gap">
       ${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : '<button type="submit" class="btn ghost grow" data-next>Save &amp; next</button>'}
@@ -58,7 +60,10 @@ export function openTxForm(existing = null, defaults = {}) {
       if (!(d.amount > 0)) { toast('Enter an amount', 'err'); next = false; return; }
       if (d.type === 'Transfer' && (!d.account_id || !d.to_account_id || d.account_id === d.to_account_id)) { toast('Pick two different accounts', 'err'); next = false; return; }
       if (d.type !== 'Transfer') d.to_account_id = '';
+      const makeRec = d.make_recurring; delete d.make_recurring;
+      if (makeRec && d.type !== 'Transfer') d.source = 'Recurring';
       if (existing) S.update('Transactions', existing.id, d); else S.add('Transactions', d);
+      if (makeRec && d.type !== 'Transfer') { close(); setTimeout(() => import('./money.js').then(m => m.openRecurringForm(null, { ...d, category: d.category || categoryOf(d), generatedThrough: d.date })), 280); return; }
       toast('Saved');
       close();
       if (next) setTimeout(() => openTxForm(null, { type: d.type, account_id: d.account_id }), 280);

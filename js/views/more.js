@@ -1,6 +1,9 @@
 // More: settings, categories, rules, data export, sign out.
 import * as S from '../store.js';
 import { esc, sheet, options, formData, toast, confirmBox } from '../ui.js';
+import * as goals from './goals.js';
+import * as essentials from './essentials.js';
+import * as calculators from './calculators.js';
 
 function categoriesSheet() {
   const draw = el => {
@@ -50,10 +53,8 @@ function rulesSheet() {
 }
 
 export function render(root, { sub, app }) {
-  if (sub) {
-    root.innerHTML = `<h1>${esc(sub[0].toUpperCase() + sub.slice(1))}</h1><section class="card"><p class="muted">This screen arrives in the next milestone.</p></section>`;
-    return;
-  }
+  const subs = { goals, essentials, calculators };
+  if (subs[sub]) return subs[sub].render(root, arguments[1]);
   const b = S.getBackend();
   const u = b.currentUser();
   const url = b.sheetUrl();
@@ -67,6 +68,7 @@ export function render(root, { sub, app }) {
   <p class="eyebrow pad">Money settings</p>
   <section class="card flush"><ul class="list nav-list">
     <li><button data-act="cats">🏷️ Categories &amp; budget rules</button></li>
+    <li><a href="#/money/budget">📊 Budget</a></li>
     <li><button data-act="rules">⚙️ Categorisation rules</button></li>
   </ul></section>
   <p class="eyebrow pad">Your data</p>

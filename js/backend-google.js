@@ -12,6 +12,7 @@ let token = null;            // { access_token, expires_at }
 let pending = null;          // promise of an in-flight token request
 let sheetId = localStorage.getItem(SHEET_KEY);
 let tabIds = {};             // tab title → numeric sheetId (for row deletes)
+let headers = {};            // tab title → column names exactly as they are in the sheet
 let user = JSON.parse(localStorage.getItem('mm_user') || 'null');
 
 export const name = 'google';
@@ -96,7 +97,7 @@ async function findSheet() {
 
 async function createSheet() {
   const sheets = Object.entries(TABS).map(([title, cols], i) => ({
-    properties: { title, index: i, gridProperties: { frozenRowCount: 1, columnCount: Math.max(cols.length, 5) } },
+    properties: { title, index: i, gridProperties: { frozenRowCount: 1, columnCount: Math.max(cols.length, 26) } },
     data: [{ rowData: [{ values: cols.map(c => ({ userEnteredValue: { stringValue: c }, userEnteredFormat: { textFormat: { bold: true } } })) }] }],
   }));
   const ss = await api(SHEETS, { method: 'POST', body: JSON.stringify({ properties: { title: SHEET_TITLE }, sheets }) });
@@ -105,6 +106,7 @@ async function createSheet() {
     body: JSON.stringify({ appProperties: { [SHEET_TAG.key]: SHEET_TAG.value }, description: 'Data for the My Money app. Edit with care: the first row of each tab must stay as it is.' }),
   });
   sheetId = ss.spreadsheetId;
+  headers = Object.fromEntries(Object.entries(TABS).map(([t, c]) => [t, [...c]]));
   // Seed categories and settings
   await appendRows('Categories', DEFAULT_CATEGORIES.map(c => toRow('Categories', c)));
   await appendRows('Settings', Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) })
@@ -112,16 +114,31 @@ async function createSheet() {
   return sheetId;
 }
 
-/** Make sure every tab and column the app needs exists (lets old sheets upgrade). */
+/** Make sure every tab and column the app needs exists (lets old sheets upgrade to new app versions). */
 async function ensureSchema() {
   const meta = await api(`${SHEETS}/${sheetId}?fields=sheets.properties(sheetId,title)`);
   tabIds = Object.fromEntries(meta.sheets.map(s => [s.properties.title, s.properties.sheetId]));
   const missing = Object.keys(TABS).filter(t => !(t in tabIds));
   if (missing.length) {
     const r = await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({
-      requests: missing.map(title => ({ addSheet: { properties: { title, gridProperties: { frozenRowCount: 1 } } } })) }) });
+      requests: missing.map(title => ({ addSheet: { properties: { title, gridProperties: { frozenRowCount: 1, columnCount: Math.max(26, TABS[title].length) } } } })) }) });
     r.replies.forEach((rep, i) => { tabIds[missing[i]] = rep.addSheet.properties.sheetId; });
-    for (const t of missing) await writeRange(`${t}!A1`, [TABS[t]]);
+  }
+  const tabs = Object.keys(TABS);
+  const qs = tabs.map(t => `ranges=${encodeURIComponent(t + '!1:1')}`).join('&');
+  const hr = await api(`${SHEETS}/${sheetId}/values:batchGet?${qs}`);
+  for (const [i, vr] of hr.valueRanges.entries()) {
+    const t = tabs[i];
+    const have = (vr.values?.[0] || []).map(String);
+    const add = TABS[t].filter(c => !have.includes(c));          // new columns go at the end, so old data never moves
+    if (add.length) {
+      const full = [...have, ...add];
+      const width = full.length;
+      if (width > 26) await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{
+        updateSheetProperties: { properties: { sheetId: tabIds[t], gridProperties: { columnCount: width } }, fields: 'gridProperties.columnCount' } }] }) });
+      await writeRange(`${t}!A1:${colLetter(width)}1`, [full]);
+      headers[t] = full;
+    } else headers[t] = have;
   }
 }
 
@@ -157,7 +174,7 @@ export async function loadAll() {
 
 // ── Writing ─────────────────────────────────────────────────────────
 const colLetter = n => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
-const toRow = (tab, obj) => TABS[tab].map(c => {
+const toRow = (tab, obj) => (headers[tab]?.length ? headers[tab] : TABS[tab]).map(c => {
   const v = obj[c];
   if (v === undefined || v === null) return '';
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
@@ -183,7 +200,7 @@ export async function insert(tab, obj) { await appendRows(tab, [toRow(tab, obj)]
 export async function update(tab, key, obj) {
   const row = await findRow(tab, key);
   if (row < 0) return insert(tab, obj);
-  await writeRange(`${tab}!A${row}:${colLetter(TABS[tab].length)}${row}`, [toRow(tab, obj)]);
+  await writeRange(`${tab}!A${row}:${colLetter(toRow(tab, obj).length)}${row}`, [toRow(tab, obj)]);
 }
 
 export async function remove(tab, key) {

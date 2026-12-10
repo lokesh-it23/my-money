@@ -2,7 +2,7 @@ import * as S from './store.js';
 import * as google from './backend-google.js';
 import * as demo from './backend-demo.js';
 import { APP_NAME } from './config.js';
-import { esc, toast } from './ui.js';
+import { esc, toast, privacy, togglePrivacy } from './ui.js';
 import * as overview from './views/overview.js';
 import * as money from './views/money.js';
 import * as accounts from './views/accounts.js';
@@ -41,11 +41,12 @@ function renderStatus() {
 
 function shell() {
   document.getElementById('app').innerHTML = `
-    <header class="top"><b class="logo">${esc(APP_NAME)}</b><button id="sync" class="sync"></button></header>
+    <header class="top"><b class="logo">${esc(APP_NAME)}</b><div class="top-right"><button id="sync" class="sync"></button><button id="eye" class="eye" aria-label="Show or hide amounts">${privacy.hidden ? '🙈' : '👁'}</button></div></header>
     <div id="banner"></div>
     <main id="main"></main>
     <nav class="bottom-nav">${NAV.map(([p, l, i]) => `<a href="#/${p}" data-p="${p}"><span>${i}</span>${l}</a>`).join('')}</nav>`;
   document.getElementById('sync').onclick = () => S.refresh();
+  document.getElementById('eye').onclick = e => { togglePrivacy(); e.currentTarget.textContent = privacy.hidden ? '🙈' : '👁'; render(); };
 }
 
 function loginScreen(msg = '') {
@@ -100,7 +101,7 @@ function signOut() {
 }
 
 S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) render(); else renderStatus(); });
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { document.querySelectorAll('.sheet-wrap').forEach(w => w.remove()); document.body.classList.remove('no-scroll'); render(); });
 window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap')) render(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.getBackend()) S.refresh(); });
 

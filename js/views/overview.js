@@ -2,6 +2,11 @@ import * as S from '../store.js';
 import * as C from '../calc.js';
 import { inr, pct, esc, niceDate, sparkline, bar, toast, monthLabel } from '../ui.js';
 import { openTxForm } from './txform.js';
+import { dueBanner, reviewRecurring } from './money.js';
+import { goalCard } from './goals.js';
+import { openAssetDetail } from './assets.js';
+
+const ui = { invOpen: false, goalsOpen: true, cls: 'All' };
 
 const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#e2672a', 'Commodities': '#d4a20b', 'Cash & Savings': '#57606a',
   'Crypto': '#8e44ad', 'Alternatives': '#c2185b', 'Other': '#95a5a6' };
@@ -9,7 +14,9 @@ const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#
 export function takeSnapshot() {
   const w = C.wealth();
   const existing = S.all('Snapshots').find(s => s.date === C.today());
-  const row = { date: C.today(), net_worth: Math.round(w.netWorth), total_assets: Math.round(w.assets), total_liabilities: Math.round(w.liabilities), note: '' };
+  const round = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]));
+  const row = { date: C.today(), net_worth: Math.round(w.netWorth), total_assets: Math.round(w.assets), total_liabilities: Math.round(w.liabilities),
+    breakdown: JSON.stringify({ assets: round(w.byClass), liabilities: round(w.byLiab) }), note: existing?.note || '' };
   if (existing) S.update('Snapshots', existing.id, row); else S.add('Snapshots', row);
   toast(`Snapshot saved: ${inr(w.netWorth)}`);
 }
@@ -50,7 +57,7 @@ export function render(root) {
   const maxTop = Math.max(1, ...top.map(x => x[1]));
 
   root.innerHTML = `
-  ${onboarding()}
+  ${onboarding()}${dueBanner()}
   <section class="card">
     <div class="row between"><p class="eyebrow">Net worth · ₹ INR</p><p class="muted small">as of ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p></div>
     <p class="big">${inr(w.netWorth)}</p>
@@ -108,14 +115,29 @@ export function render(root) {
     <div class="row gap small links"><a href="#/accounts">Accounts →</a><a href="#/wealth">All assets →</a><a href="#/wealth?tab=liabilities">All liabilities →</a></div>
   </section>
 
-  <section class="card row between" onclick="location.hash='#/wealth?tab=insights'">
-    <b>Investments</b><span class="${inv.gain >= 0 ? 'pos' : 'neg'}"><b>${inr(inv.gain, { sign: true })}</b> ${pct(inv.pct, 1)}</span>
+  <section class="card">
+    <button class="row between collapse" data-toggle="inv"><b>${ui.invOpen ? '▾' : '▸'} 📈 Investments</b><span class="${inv.gain >= 0 ? 'pos' : 'neg'}"><b>${inr(inv.gain, { sign: true })}</b> ${pct(inv.pct, 1)}</span></button>
+    ${ui.invOpen ? (() => { const hold = C.activeAssets().filter(a => a.asset_type !== 'Loan Given'); const cls = [...new Set(hold.map(a => a.category))];
+      const shown = hold.filter(a => ui.cls === 'All' || a.category === ui.cls).sort((a, b) => C.assetValue(b) - C.assetValue(a)).slice(0, 6);
+      return `<div class="sub-card pos-tint" style="margin-top:10px"><div class="row between"><span class="eyebrow">Performance</span><a class="small" href="#/wealth?tab=insights">Details →</a></div>
+        <p class="mid ${inv.gain >= 0 ? 'pos' : 'neg'}">${inr(inv.gain, { sign: true })} (${pct(inv.pct, 1)})</p>
+        <div class="grid2 small"><div><span class="eyebrow">Invested</span><br><b>${inr(inv.invested)}</b></div><div><span class="eyebrow">Current value</span><br><b>${inr(inv.value)}</b></div></div></div>
+        <div class="row between" style="margin-top:10px"><span class="eyebrow">Top holdings</span><a class="small" href="#/wealth">All assets →</a></div>
+        <div class="chips">${['All', ...cls].map(c => `<button data-cls="${esc(c)}" class="${ui.cls === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
+        <div class="two-col">${shown.map(a => `<div class="sub-card" style="border:1px solid var(--line)" data-asset="${a.id}"><span class="small">${esc(a.name)}</span><br><b>${inr(C.assetValue(a))}</b><br><span class="tag">${esc(a.asset_type)}</span></div>`).join('')}</div>`; })() : ''}
   </section>
-  <section class="card row between" onclick="location.hash='#/more/goals'">
-    <b>Goals <span class="tag">${goals.length}</span></b><span class="small muted">Open →</span>
+  <section class="card">
+    <button class="row between collapse" data-toggle="goals"><b>${ui.goalsOpen ? '▾' : '▸'} ◎ Goals <span class="tag">${goals.length}</span></b>${(() => { const off = goals.filter(g => C.goalStatus(g).status === 'Off track').length; return goals.length ? `<span class="status ${off ? 'warn' : 'ok'}">${off ? off + ' OFF-TRACK' : 'ON TRACK'}</span>` : ''; })()}</button>
+    ${ui.goalsOpen ? (goals.length ? `<ul class="list">${goals.slice(0, 4).map(goalCard).join('')}</ul><a class="small" href="#/more/goals">Manage →</a>` : '<p class="muted small">No goals yet. <a href="#/more/goals">Create one →</a></p>') : ''}
   </section>`;
-
   root.onclick = e => {
+    const tg = e.target.closest('[data-toggle]')?.dataset.toggle;
+    if (tg === 'inv') { ui.invOpen = !ui.invOpen; return render(root); }
+    if (tg === 'goals') { ui.goalsOpen = !ui.goalsOpen; return render(root); }
+    const cl = e.target.closest('[data-cls]')?.dataset.cls; if (cl) { ui.cls = cl; return render(root); }
+    if (e.target.closest('[data-review]')) return reviewRecurring();
+    const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) return openAssetDetail(as);
+    const gl = e.target.closest('[data-goal]')?.dataset.goal; if (gl) { location.hash = '#/more/goals'; return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'expense') openTxForm(null, { type: 'Expense' });
     if (act === 'income') openTxForm(null, { type: 'Income' });
