@@ -8,11 +8,12 @@ import { openTxForm } from './txform.js';
 const state = { type: 'All', month: null, q: '', bMonth: null, period: 'Month', from: '', to: '' };
 
 function subnav(active) {
-  const tabs = [['', 'Transactions'], ['budget', 'Budget'], ['insights', 'Insights'], ['recurring', 'Recurring']];
+  const tabs = [['', 'Transactions'], ['budget', 'Budget'], ['insights', 'Insights'], ['recurring', 'Recurring'], ['settings', 'Settings']];
   return `<nav class="subnav">${tabs.map(([k, l]) => `<a href="#/money${k ? '/' + k : ''}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 
 export function render(root, { sub }) {
+  if (sub === 'settings') return import('./more.js').then(m => m.renderMoneySettings(root));
   ({ '': transactions, budget, insights, recurring })[sub || '']?.(root);
 }
 

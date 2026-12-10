@@ -3,6 +3,9 @@ import * as google from './backend-google.js';
 import * as demo from './backend-demo.js';
 import { APP_NAME } from './config.js';
 import { esc, toast, privacy, togglePrivacy } from './ui.js';
+import { icon } from './icons.js';
+import * as P from './prefs.js';
+import { openMore, openNotifications, notifications } from './views/menu.js';
 import * as overview from './views/overview.js';
 import * as money from './views/money.js';
 import * as accounts from './views/accounts.js';
@@ -10,8 +13,8 @@ import * as wealth from './views/wealth.js';
 import * as more from './views/more.js';
 
 const ROUTES = { '': overview, money, accounts, wealth, more };
-const NAV = [['', 'Overview', '◫'], ['wealth', 'Wealth', '↗'], ['accounts', 'Accounts', '🏛'], ['money', 'Money', '▤'], ['more', 'More', '⋯']];
-const app = { signOut };
+const NAV = [['', 'Overview', 'overview'], ['wealth', 'Wealth', 'wealth'], ['accounts', 'Accounts', 'bank'], ['money', 'Money', 'money'], ['more', 'More', 'more']];
+const app = { signOut, rerender: () => { shellIcons(); render(); } };
 const main = () => document.getElementById('main');
 
 function route() {
@@ -26,7 +29,7 @@ function render() {
   if (!el) return;
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
   ROUTES[r.page].render(el, { sub: r.sub, query: r.query, app });
-  renderStatus();
+  renderStatus(); shellIcons();
 }
 
 function renderStatus() {
@@ -39,14 +42,24 @@ function renderStatus() {
   dot.textContent = label;
 }
 
+function shellIcons() {
+  const eye = document.getElementById('eye'), bell = document.getElementById('bell');
+  if (eye) eye.innerHTML = icon(privacy.hidden ? 'eyeoff' : 'eye');
+  if (bell) { const n = notifications().length; bell.innerHTML = icon('bell') + (n ? `<span class="badge">${n}</span>` : ''); }
+}
+
 function shell() {
   document.getElementById('app').innerHTML = `
-    <header class="top"><b class="logo">${esc(APP_NAME)}</b><div class="top-right"><button id="sync" class="sync"></button><button id="eye" class="eye" aria-label="Show or hide amounts">${privacy.hidden ? '🙈' : '👁'}</button></div></header>
+    <header class="top"><b class="logo">${esc(APP_NAME)}</b><div class="top-right"><button id="sync" class="sync"></button>
+      <button id="eye" class="eye" aria-label="Show or hide amounts"></button><button id="bell" class="eye bell" aria-label="Notifications"></button></div></header>
     <div id="banner"></div>
     <main id="main"></main>
-    <nav class="bottom-nav">${NAV.map(([p, l, i]) => `<a href="#/${p}" data-p="${p}"><span>${i}</span>${l}</a>`).join('')}</nav>`;
+    <nav class="bottom-nav">${NAV.map(([p, l, i]) => p === 'more' ? `<a href="#/more" data-p="more" data-more>${icon(i)}${l}</a>` : `<a href="#/${p}" data-p="${p}">${icon(i)}${l}</a>`).join('')}</nav>`;
+  document.querySelector('[data-more]').onclick = e => { e.preventDefault(); openMore(app); };
+  document.getElementById('bell').onclick = () => openNotifications();
+  shellIcons();
   document.getElementById('sync').onclick = () => S.refresh();
-  document.getElementById('eye').onclick = e => { togglePrivacy(); e.currentTarget.textContent = privacy.hidden ? '🙈' : '👁'; render(); };
+  document.getElementById('eye').onclick = () => { togglePrivacy(); app.rerender(); };
 }
 
 function loginScreen(msg = '') {
@@ -105,6 +118,7 @@ window.addEventListener('hashchange', () => { document.querySelectorAll('.sheet-
 window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap')) render(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.getBackend()) S.refresh(); });
 
+P.applyTheme(); P.applyTextSize();
 const mode = localStorage.getItem('mm_mode');
 if (mode === 'demo') startDemo();
 else if (mode === 'google' && google.currentUser()) startGoogle();

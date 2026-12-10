@@ -4,6 +4,7 @@ import { esc, sheet, options, formData, toast, confirmBox } from '../ui.js';
 import * as goals from './goals.js';
 import * as essentials from './essentials.js';
 import * as calculators from './calculators.js';
+import * as M from './menu.js';
 
 function categoriesSheet() {
   const draw = el => {
@@ -52,47 +53,30 @@ function rulesSheet() {
   } });
 }
 
-export function render(root, { sub, app }) {
-  const subs = { goals, essentials, calculators };
-  if (subs[sub]) return subs[sub].render(root, arguments[1]);
-  const b = S.getBackend();
-  const u = b.currentUser();
-  const url = b.sheetUrl();
-  root.innerHTML = `<h1>More</h1>
+export function render(root, ctx) {
+  const subs = { goals: goals.render, essentials: essentials.render, calculators: calculators.render, settings: M.renderSettings, 'whats-new': M.renderWhatsNew, help: M.renderHelp };
+  if (subs[ctx.sub]) return subs[ctx.sub](root, ctx);
+  M.renderMorePage(root, ctx.app);
+}
+
+/** Money → Settings: recurring, categories, rules, budget rules. */
+export function renderMoneySettings(root) {
+  const exE = S.categories('expense').filter(c => c.exempt).map(c => c.name), exI = S.categories('income').filter(c => c.exempt).map(c => c.name);
+  const custom = S.categories().filter(c => c.custom);
+  root.innerHTML = `<h1>Money settings</h1><p class="muted">Recurring, categories &amp; budget rules</p>
+  <nav class="subnav"><a href="#/money">Transactions</a><a href="#/money/budget">Budget</a><a href="#/money/insights">Insights</a><a href="#/money/recurring">Recurring</a><a class="on" href="#/money/settings">Settings</a></nav>
   <section class="card flush"><ul class="list nav-list">
-    <li><a href="#/more/goals">🎯 Goals</a></li>
-    <li><a href="#/more/essentials">❤️ Essentials · health check</a></li>
-    <li><a href="#/more/calculators">🧮 Calculators</a></li>
-    <li><a href="#/money/recurring">↻ Recurring payments</a></li>
+    <li><a href="#/money/recurring"><b>Recurring payments</b><span class="muted small" style="display:block">Rent, salary and bills that repeat. You confirm each one when it's due · ${S.all('Recurring').filter(r => r.active).length} of ${S.all('Recurring').length} active</span></a></li>
+    <li><button data-act="cats"><b>Custom categories</b><span class="muted small" style="display:block">Hide built-ins or add your own for income and expense</span></button></li>
+    <li><button data-act="rules"><b>Categorisation rules</b><span class="muted small" style="display:block">Send matching descriptions to a category · ${S.all('Rules').length} rules</span></button></li>
+    <li><button data-act="cats"><b>Budget rules</b><span class="muted small" style="display:block">Categories excluded from spending totals</span></button></li>
   </ul></section>
-  <p class="eyebrow pad">Money settings</p>
-  <section class="card flush"><ul class="list nav-list">
-    <li><button data-act="cats">🏷️ Categories &amp; budget rules</button></li>
-    <li><a href="#/money/budget">📊 Budget</a></li>
-    <li><button data-act="rules">⚙️ Categorisation rules</button></li>
-  </ul></section>
-  <p class="eyebrow pad">Your data</p>
-  <section class="card">
-    <p><b>${esc(u?.name || '')}</b><br><span class="muted small">${esc(u?.email || '')}${b.name === 'demo' ? ' · Demo mode (data stays in this browser)' : ''}</span></p>
-    ${url ? `<a class="btn ghost full" href="${url}" target="_blank" rel="noopener">Open my Google Sheet ↗</a>` : ''}
-    <button class="btn ghost full" data-act="export">Download all data (.xlsx)</button>
-    <button class="btn ghost full" data-act="sync">Sync now</button>
-    <p class="hint">Status: ${esc(S.status.state)}${S.status.pending ? ` · ${S.status.pending} change(s) waiting to save` : ''}${S.status.lastSync ? ` · last synced ${S.status.lastSync.toLocaleTimeString()}` : ''}${S.status.error ? `<br><span class="neg">${esc(S.status.error)}</span>` : ''}</p>
-  </section>
-  <section class="card"><button class="btn danger ghost full" data-act="out">${b.name === 'demo' ? 'Leave demo (clears demo data)' : 'Sign out'}</button></section>
-  <p class="center muted small">My Money · your data lives in your own Google Drive</p>`;
-  root.onclick = async e => {
+  <section class="card"><p class="eyebrow">Exempt expense categories</p><p class="small">${exE.length ? `${exE.length} exempt: ${esc(exE.join(', '))}` : 'None exempt'}</p>
+    <p class="eyebrow" style="margin-top:10px">Exempt income categories</p><p class="small">${exI.length ? esc(exI.join(', ')) : 'None exempt'}</p>
+    <p class="eyebrow" style="margin-top:10px">Custom categories</p><p class="small">${custom.length ? esc(custom.map(c => c.name).join(', ')) : 'None yet. Add your own income or expense categories.'}</p></section>`;
+  root.onclick = e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'cats') categoriesSheet();
     if (act === 'rules') rulesSheet();
-    if (act === 'sync') { await S.refresh(); toast(S.status.state === 'synced' ? 'Up to date' : S.status.error || S.status.state); }
-    if (act === 'export') {
-      try {
-        const blob = await b.exportXlsx();
-        if (!blob) return toast('Export works after you sign in with Google', 'err');
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `my-money-${new Date().toISOString().slice(0, 10)}.xlsx`; a.click();
-      } catch (err) { toast(err.message, 'err'); }
-    }
-    if (act === 'out' && await confirmBox(b.name === 'demo' ? 'Demo data in this browser will be cleared.' : 'You will be signed out on this device. Your sheet stays in Google Drive.', b.name === 'demo' ? 'Leave demo' : 'Sign out')) app.signOut();
   };
 }
