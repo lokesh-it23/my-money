@@ -1,0 +1,139 @@
+// In-memory copy of the sheet + offline-safe write queue.
+// Screens read from here instantly; writes show at once and sync to the sheet in the background.
+import { TABS, NUMERIC, BOOL, DEFAULT_SETTINGS } from './schema.js';
+
+let backend = null;
+let db = Object.fromEntries(Object.keys(TABS).map(t => [t, []]));
+const listeners = new Set();
+export const status = { state: 'idle', pending: 0, error: null, lastSync: null };
+
+const cacheKey = () => `mm_cache_${backend.name}`;
+const queueKey = () => `mm_queue_${backend.name}`;
+const readQueue = () => JSON.parse(localStorage.getItem(queueKey()) || '[]');
+const writeQueue = q => { localStorage.setItem(queueKey(), JSON.stringify(q)); status.pending = q.length; };
+
+export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function emit() { listeners.forEach(fn => fn()); }
+
+function normalize(tab, row) {
+  const out = {};
+  for (const c of TABS[tab]) {
+    let v = row[c];
+    if (v === undefined || v === null) v = '';
+    if (NUMERIC.has(c)) v = v === '' ? '' : Number(v);
+    else if (BOOL.has(c)) v = v === true || String(v).toUpperCase() === 'TRUE';
+    else v = String(v);
+    out[c] = v;
+  }
+  return out;
+}
+
+export function useBackend(b) {
+  backend = b;
+  const cached = JSON.parse(localStorage.getItem(cacheKey()) || 'null');
+  if (cached) db = cached;
+  status.pending = readQueue().length;
+}
+export const getBackend = () => backend;
+
+function saveCache() { localStorage.setItem(cacheKey(), JSON.stringify(db)); }
+
+/** Pull everything from the sheet (pending local writes are re-applied on top). */
+export async function refresh() {
+  status.state = 'syncing'; emit();
+  try {
+    await flush();
+    const data = await backend.loadAll();
+    db = Object.fromEntries(Object.keys(TABS).map(t => [t, (data[t] || []).map(r => normalize(t, r))]));
+    for (const op of readQueue()) applyLocal(op);
+    saveCache();
+    status.state = 'synced'; status.error = null; status.lastSync = new Date();
+  } catch (e) {
+    status.state = navigator.onLine ? 'error' : 'offline'; status.error = e.message;
+  }
+  emit();
+}
+
+// ── Reading ─────────────────────────────────────────────────────────
+export const all = tab => db[tab];
+export const get = (tab, id) => db[tab].find(r => r.id === id);
+export const categories = kind => db.Categories.filter(c => (!kind || c.kind === kind)).sort((a, b) => a.sort_order - b.sort_order);
+export function setting(key) {
+  const row = db.Settings.find(s => s.key === key);
+  return row ? row.value : (DEFAULT_SETTINGS[key] ?? '');
+}
+export function settingJSON(key, fallback) { try { return JSON.parse(setting(key)) ?? fallback; } catch { return fallback; } }
+
+// ── Writing ─────────────────────────────────────────────────────────
+const prefix = { Transactions: 'tx', Accounts: 'ac', Assets: 'as', Liabilities: 'li', Goals: 'go', Recurring: 're', Budgets: 'bu',
+  Snapshots: 'sn', SipPlan: 'sp', Categories: 'cat', Rules: 'ru' };
+export const newId = tab => `${prefix[tab] || 'id'}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+function applyLocal(op) {
+  const k = TABS[op.tab][0];
+  const list = db[op.tab];
+  const i = list.findIndex(r => String(r[k]) === String(op.key));
+  if (op.op === 'remove') { if (i >= 0) list.splice(i, 1); }
+  else if (i >= 0) list[i] = normalize(op.tab, op.obj);
+  else list.push(normalize(op.tab, op.obj));
+}
+
+function enqueue(op) {
+  applyLocal(op); saveCache();
+  writeQueue([...readQueue(), op]);
+  emit();
+  flush();
+}
+
+export function add(tab, obj) {
+  const now = new Date().toISOString();
+  const row = { ...obj, id: obj.id || newId(tab), created_at: now, updated_at: now };
+  enqueue({ op: 'insert', tab, key: row.id, obj: row });
+  return row;
+}
+export function update(tab, id, patch) {
+  const cur = get(tab, id); if (!cur) return;
+  const row = { ...cur, ...patch, updated_at: new Date().toISOString() };
+  enqueue({ op: 'update', tab, key: id, obj: row });
+  return row;
+}
+export function remove(tab, id) { enqueue({ op: 'remove', tab, key: id }); }
+
+export function setSetting(key, value) {
+  const exists = db.Settings.some(s => s.key === key);
+  const obj = { key, value: String(value), description: db.Settings.find(s => s.key === key)?.description || '' };
+  enqueue({ op: exists ? 'update' : 'insert', tab: 'Settings', key, obj });
+}
+
+let flushing = null;
+export function flush() {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    let q = readQueue();
+    while (q.length) {
+      if (!navigator.onLine) { status.state = 'offline'; break; }
+      const op = q[0];
+      status.state = 'saving'; emit();
+      try {
+        if (op.op === 'insert') await backend.insert(op.tab, op.obj);
+        else if (op.op === 'update') await backend.update(op.tab, op.key, op.obj);
+        else await backend.remove(op.tab, op.key);
+        q = readQueue().slice(1); writeQueue(q);
+        status.state = q.length ? 'saving' : 'synced'; status.error = null; status.lastSync = new Date();
+      } catch (e) {
+        status.state = navigator.onLine ? 'error' : 'offline'; status.error = e.message;
+        break;
+      }
+    }
+    emit();
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+
+window.addEventListener('online', () => flush());
+
+export function clearLocal() {
+  if (!backend) return;
+  localStorage.removeItem(cacheKey()); localStorage.removeItem(queueKey());
+  db = Object.fromEntries(Object.keys(TABS).map(t => [t, []]));
+}

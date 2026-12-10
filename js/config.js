@@ -1,0 +1,14 @@
+// ── App configuration ──────────────────────────────────────────────
+// Paste the OAuth "Client ID" from Google Cloud here (see SETUP.md).
+// Until it is set, the app only offers Demo mode.
+export const GOOGLE_CLIENT_ID = '';
+
+export const APP_NAME = 'My Money';
+export const SHEET_TITLE = 'My Money – Data';
+
+// The app tags its sheet with this Drive property so it can find it again
+// on any device. With the drive.file permission it can only ever see files it created.
+export const SHEET_TAG = { key: 'mymoney_app', value: 'data_v1' };
+
+// Smallest permission that works: only files this app creates or the user picks.
+export const SCOPES = 'https://www.googleapis.com/auth/drive.file openid email profile';
