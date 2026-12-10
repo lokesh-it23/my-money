@@ -8,6 +8,7 @@ import { openTxForm } from './views/txform.js';
 import { openAddPicker } from './views/assets.js';
 import { openLoanForm } from './views/loans.js';
 import * as P from './prefs.js';
+import * as PX from './prices.js';
 import { openMore, openNotifications, notifications, suggestions } from './views/menu.js';
 import * as overview from './views/overview.js';
 import * as money from './views/money.js';
@@ -114,7 +115,7 @@ function loginScreen(msg = '') {
 }
 
 async function startDemo() {
-  S.useBackend(demo); await demo.connect(); shell(); await S.refresh(); render();
+  S.useBackend(demo); await demo.connect(); shell(); await S.refresh(); render(); PX.refreshAll().catch(() => {});
 }
 
 async function startGoogle(justSignedIn = false) {
@@ -129,6 +130,7 @@ async function startGoogle(justSignedIn = false) {
     if (justSignedIn) { await google.loadUser(); if (!localStorage.getItem('mm_sheet_id')) toast('Setting up your sheet…'); }
     await google.connect();
     await S.refresh();
+    PX.refreshAll().catch(() => {});
   } catch (e) { if (!e.auth) toast(e.message, 'err'); else { S.status.state = 'auth'; renderStatus(); } }
 }
 

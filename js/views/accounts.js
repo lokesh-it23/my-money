@@ -27,7 +27,8 @@ export function openAccountForm(existing = null, preset = {}) {
       <button type="button" class="picker" id="prov-btn"><span>${esc(a.bank) || '<span class="muted">Choose…</span>'}</span>${icon('chev', 'icon-svg i16 muted')}</button>
       <input type="hidden" name="bank" value="${esc(a.bank)}">
       <div class="picker-pop" id="prov-pop" hidden><input type="search" id="prov-q" placeholder="Search bank name…" autocomplete="off"><div class="picker-list" id="prov-list"></div>
-        <button type="button" class="picker-custom" id="prov-custom">✎ Custom — type a different name</button></div></div>
+        <button type="button" class="picker-custom" id="prov-custom">✎ Custom — type a different name</button>
+        <div class="row gap" id="prov-cwrap" hidden style="padding:.5rem .75rem"><input id="prov-cin" placeholder="Bank or provider name" style="flex:1"><button type="button" class="btn small" id="prov-cok">Use</button></div></div></div>
     <div class="grid2"><label id="l4">Last 4<input name="last4" value="${esc(a.last4)}" inputmode="numeric" maxlength="4" placeholder="1234"></label>
       <label>Currency<select name="currency">${options(CURRENCIES, a.currency || 'INR')}</select></label></div>
     <div class="grid2"><label><span id="ob-l">Opening balance</span><input name="opening_balance" type="number" step="0.01" value="${esc(a.opening_balance)}" placeholder="0"></label>
@@ -65,7 +66,9 @@ export function openAccountForm(existing = null, preset = {}) {
     el.querySelector('#prov-btn').onclick = () => { pop.hidden = !pop.hidden; if (!pop.hidden) { q.value = ''; drawList(); q.focus(); } };
     q.oninput = drawList;
     list.onclick = e => { const p = e.target.closest('[data-p]')?.dataset.p; if (p) setProv(p); };
-    el.querySelector('#prov-custom').onclick = () => { const v = prompt('Bank or provider name', f.bank.value); if (v != null) setProv(v.trim()); };
+    el.querySelector('#prov-custom').onclick = () => { const w = el.querySelector('#prov-cwrap'); w.hidden = false; const i = el.querySelector('#prov-cin'); i.value = q.value || f.bank.value; i.focus(); };
+    el.querySelector('#prov-cok').onclick = () => { const v = el.querySelector('#prov-cin').value.trim(); if (v) { setProv(v); el.querySelector('#prov-cwrap').hidden = true; } };
+    el.querySelector('#prov-cin').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector('#prov-cok').click(); } });
     f.onsubmit = e => {
       e.preventDefault();
       const d = formData(f);

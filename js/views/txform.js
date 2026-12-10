@@ -21,17 +21,23 @@ export function pickCategory(kind, current, onPick) {
   };
   sheet('Pick a category', `<div class="row gap" style="justify-content:flex-end;margin-bottom:.75rem"><input type="search" class="search cat-q" placeholder="Search…" hidden style="flex:1;width:auto">
       <button type="button" class="btn ghost sq-btn" data-s aria-label="Search">${icon('search')}</button><button type="button" class="btn ghost sq-btn" data-new aria-label="New category">${icon('plus')}</button>
-      <a class="btn ghost sq-btn" href="#/money/settings" aria-label="Manage categories">${icon('sliders')}</a></div><div class="cat-grid"></div>`,
+      <a class="btn ghost sq-btn" href="#/money/settings" aria-label="Manage categories">${icon('sliders')}</a></div>
+      <form class="new-cat" hidden><p class="flabel" style="margin-top:0">New ${kind} category</p><div class="row gap"><input class="search" name="n" placeholder="e.g. Pets, Gifts, Fuel" maxlength="40" style="flex:1;width:auto" required>
+        <button type="button" class="btn ghost small" data-nc-cancel>Cancel</button><button class="btn small">Add</button></div></form><div class="cat-grid"></div>`,
   { onMount(el, close) {
     draw(el);
     const qi = el.querySelector('.cat-q');
     el.querySelector('[data-s]').onclick = () => { qi.hidden = !qi.hidden; if (!qi.hidden) qi.focus(); else { q = ''; qi.value = ''; draw(el); } };
     qi.oninput = () => { q = qi.value.toLowerCase(); draw(el); };
-    el.querySelector('[data-new]').onclick = () => {
-      const name = (prompt(`New ${kind} category name`, q) || '').trim(); if (!name) return;
-      if (!S.categories(kind).some(c => c.name.toLowerCase() === name.toLowerCase()))
-        S.add('Categories', { id: S.newId('Categories'), kind, name, exempt: false, hidden: false, custom: true, sort_order: 100 + S.categories(kind).length });
-      close(); onPick(name);
+    const nc = el.querySelector('.new-cat');
+    el.querySelector('[data-new]').onclick = () => { nc.hidden = false; nc.n.value = q; nc.n.focus(); };
+    el.querySelector('[data-nc-cancel]').onclick = () => { nc.hidden = true; };
+    nc.onsubmit = e => {
+      e.preventDefault();
+      const name = nc.n.value.trim(); if (!name) return;
+      const exists = S.categories(kind).find(c => c.name.toLowerCase() === name.toLowerCase());
+      if (!exists) S.add('Categories', { id: S.newId('Categories'), kind, name, exempt: false, hidden: false, custom: true, sort_order: 100 + S.categories(kind).length });
+      close(); toast(exists ? `Using ${exists.name}` : `Category “${name}” added`); onPick(exists?.name || name);
     };
     el.querySelector('.cat-grid').onclick = e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) { close(); onPick(c); } };
   } });
@@ -44,7 +50,15 @@ function calculator(anchor, start, set) {
   let expr = start ? String(start) : '';
   const keys = ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '00', '.', '='];
   pop.innerHTML = `<div class="calc-screen"><span class="calc-expr"></span><b class="calc-res"></b></div><div class="calc-keys">${keys.map(k => `<button type="button" data-k="${k}" class="${k === '=' ? 'eq' : /[÷×−+%]/.test(k) ? 'op' : k === 'C' || k === '⌫' ? 'fn' : ''}">${k}</button>`).join('')}</div>`;
-  anchor.after(pop);
+  document.body.appendChild(pop);
+  const place = () => {
+    const r = anchor.getBoundingClientRect(), h = pop.offsetHeight, w = Math.min(320, innerWidth - 24);
+    pop.style.width = w + 'px';
+    pop.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.right - w)) + 'px';
+    const above = r.top - h - 8, below = r.bottom + 8;
+    pop.style.top = (above >= 12 ? above : Math.min(below, innerHeight - h - 12)) + 'px';   // open above the amount when there's room
+  };
+  place(); addEventListener('resize', place);
   const evaluate = () => {
     const js = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/(\d+(?:\.\d+)?)%/g, '($1/100)');
     if (!/^[\d+\-*/.() ]*$/.test(js) || !js) return null;
@@ -52,8 +66,12 @@ function calculator(anchor, start, set) {
   };
   const draw = () => { pop.querySelector('.calc-expr').textContent = expr || '0'; const v = evaluate(); pop.querySelector('.calc-res').textContent = v != null && /[÷×−+%]/.test(expr) ? '= ' + v : ''; };
   draw();
-  const close = () => { pop.remove(); document.removeEventListener('pointerdown', out, true); };
+  const close = () => { pop.remove(); document.removeEventListener('pointerdown', out, true); removeEventListener('resize', place); document.removeEventListener('keydown', key); };
   const out = e => { if (!pop.contains(e.target) && !e.target.closest('[data-calc]')) close(); };
+  const key = e => { const k = { '*': '×', '/': '÷', '-': '−', Enter: '=', Backspace: '⌫', Escape: 'esc' }[e.key] || e.key;
+    if (k === 'esc') { e.stopPropagation(); return close(); }
+    const b = pop.querySelector(`[data-k="${CSS.escape(k)}"]`); if (b) { e.preventDefault(); b.click(); } };
+  document.addEventListener('keydown', key);
   setTimeout(() => document.addEventListener('pointerdown', out, true));
   pop.onclick = e => {
     const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return;
@@ -68,7 +86,7 @@ export function openTxForm(existing = null, defaults = {}) {
   const type0 = existing?.type || defaults.type || 'Expense';
   if (type0 === 'Transfer') return openTransferForm(existing, defaults);
   const t = existing ? { ...existing } : { type: type0, date: today(), amount: defaults.amount || '', account_id: defaults.account_id ?? defaultAcc(), category: defaults.category || '',
-    description: '', tags: '', notes: '', source: 'One-off', exclude_reports: false };
+    description: defaults.description || '', tags: defaults.tags || '', notes: '', source: 'One-off', exclude_reports: false };
   const rec = { on: false, frequency: 'Monthly', day: '', end: '' };
   const title = () => `${existing ? 'Edit' : 'Add'} ${t.type}`;
   sheet(title(), `<form id="txf" class="form entry" autocomplete="off" novalidate>

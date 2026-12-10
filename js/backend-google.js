@@ -224,3 +224,32 @@ export async function exportXlsx() {
   if (!res.ok) throw new Error('Export failed: ' + res.status);
   return res.blob();
 }
+
+// ── Live stock prices through Google Finance in a "Prices" tab of the user's sheet ──
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function ensurePricesTab() {
+  if (!('Prices' in tabIds)) await ensureSchema().catch(() => {});
+  if ('Prices' in tabIds) return;
+  const r = await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ addSheet: { properties: { title: 'Prices', gridProperties: { frozenRowCount: 1, columnCount: 5 } } } }] }) });
+  tabIds.Prices = r.replies[0].addSheet.properties.sheetId;
+}
+/** codes like "NSE:RELIANCE", "NASDAQ:AAPL" → { code: { price, currency, name } } */
+export async function quotes(codes) {
+  codes = [...new Set(codes)].filter(c => /^[A-Z.]+:[^"\\]+$/i.test(c)).slice(0, 300);
+  if (!codes.length) return {};
+  await ensurePricesTab();
+  const n = codes.length + 1;
+  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!A2:D1000')}:clear`, { method: 'POST', body: '{}' });
+  const f = (c, attr) => `=IFERROR(GOOGLEFINANCE("${c}","${attr}"),"")`;
+  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent(`Prices!A1:D${n}`)}?valueInputOption=USER_ENTERED`, { method: 'PUT',
+    body: JSON.stringify({ values: [['code', 'price', 'currency', 'name'], ...codes.map(c => [c, f(c, 'price'), f(c, 'currency'), f(c, 'name')])] }) });
+  for (let i = 0; i < 6; i++) {
+    await sleep(i ? 1500 : 700);
+    const r = await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent(`Prices!A2:D${n}`)}?valueRenderOption=UNFORMATTED_VALUE`);
+    const rows = r.values || [];
+    if (rows.length >= codes.length && rows.every(v => !/loading/i.test(String(v[1] ?? '')))) {
+      return Object.fromEntries(rows.map(v => [v[0], { price: Number(v[1]) || 0, currency: String(v[2] || ''), name: String(v[3] || '') }]));
+    }
+  }
+  return {};
+}
