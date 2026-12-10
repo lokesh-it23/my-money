@@ -66,7 +66,7 @@ export function settingJSON(key, fallback) { try { return JSON.parse(setting(key
 
 // ── Writing ─────────────────────────────────────────────────────────
 const prefix = { Transactions: 'tx', Accounts: 'ac', Assets: 'as', Liabilities: 'li', Goals: 'go', Recurring: 're', Budgets: 'bu',
-  Snapshots: 'sn', SipPlan: 'sp', Categories: 'cat', Rules: 'ru' };
+  Snapshots: 'sn', SipPlan: 'sp', Trades: 'tr', Categories: 'cat', Rules: 'ru' };
 export const newId = tab => `${prefix[tab] || 'id'}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 function applyLocal(op) {

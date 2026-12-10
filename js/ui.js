@@ -216,6 +216,27 @@ document.addEventListener('scroll', hideTip, { passive: true, capture: true });
 window.addEventListener('hashchange', hideTip);
 
 /** Small pop-up menu next to a button. items: [{ label, icon (html), danger, onClick }] */
+/** Dropdown checklist with "Select all"; onChange(Set of selected values | null for all). */
+export function checklist(anchor, title, items, selected, onChange) {
+  document.querySelector('.pop-menu')?.remove();
+  const m = document.createElement('div'); m.className = 'pop-menu checklist';
+  let sel = new Set(selected || items.map(i => i.value));
+  const draw = () => { m.innerHTML = `<p class="micro" style="padding:.375rem .625rem .125rem">${esc(title)}</p><label class="ck"><input type="checkbox" data-all ${sel.size === items.length ? 'checked' : ''}> <b>Select all</b></label><hr>
+    <div class="ck-list">${items.map(i => i === '-' ? '<hr>' : i.group ? `<p class="micro" style="padding:.375rem .625rem .125rem">${esc(i.group)}</p>` : `<label class="ck"><input type="checkbox" value="${esc(i.value)}" ${sel.has(i.value) ? 'checked' : ''}> ${i.icon || ''}<span class="grow truncate">${esc(i.label)}</span>${i.note ? `<span class="xs muted">${esc(i.note)}</span>` : ''}</label>`).join('')}</div>`; };
+  items = items.filter(i => i !== '-'); const real = items.filter(i => !i.group);
+  sel = new Set(selected || real.map(i => i.value)); items.length = 0; items.push(...real);
+  draw(); document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect(), w = Math.min(m.offsetWidth, innerWidth - 16), h = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
+  m.style.top = (r.bottom + h + 8 > innerHeight ? Math.max(8, innerHeight - h - 8) : r.bottom + 6) + 'px';
+  m.onchange = e => { if (e.target.dataset.all != null) sel = e.target.checked ? new Set(real.map(i => i.value)) : new Set(); else e.target.checked ? sel.add(e.target.value) : sel.delete(e.target.value);
+    draw(); onChange(sel.size === real.length ? null : new Set(sel)); };
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', out, true); };
+  const out = e => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', out, true));
+  return close;
+}
+
 export function menu(anchor, items) {
   document.querySelector('.pop-menu')?.remove();
   const m = document.createElement('div'); m.className = 'pop-menu';

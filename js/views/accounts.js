@@ -9,7 +9,7 @@ import { openTxForm } from './txform.js';
 import { catBadge } from '../caticons.js';
 import { CURRENCIES } from './assets.js';
 
-const ui = { closed: new Set(), tab: 'tx' };
+const ui = { closed: new Set(['LOANS']), tab: 'tx' };
 const accIcon = a => a.icon || ACC_EMOJI[a.type] || '🏦';
 const accColor = a => a.color || ACC_COLORS[Math.max(0, ACCOUNT_TYPES.indexOf(a.type))];
 const tile = a => `<span class="acc-tile" style="background:color-mix(in srgb, ${accColor(a)} 14%, var(--card))">${accIcon(a)}</span>`;
@@ -121,24 +121,33 @@ function accMenu(btn, a) {
 export function render(root, { sub, query }) {
   if (sub) return detail(root, sub);
   const accs = S.all('Accounts');
-  const groups = ACCOUNT_TYPES.map(t => [t, accs.filter(a => a.type === t && !a.archived)]).filter(([, l]) => l.length);
+  const gmap = new Map();
+  for (const t of ACCOUNT_TYPES) { const g = ACC_GROUP[t]; const l = accs.filter(a => a.type === t && !a.archived); if (l.length) gmap.set(g, [...(gmap.get(g) || []), ...l]); }
+  const groups = [...gmap.entries()];
+  const loans = C.activeLiabilities();
   const archived = accs.filter(a => a.archived);
   const total = accs.filter(a => !a.archived).reduce((s, a) => s + C.accountBalance(a) * C.fxRate(a.currency), 0);
   root.innerHTML = `
   <div class="row between" style="margin-top:.75rem"><div><h1 style="margin:0">Accounts</h1>${accs.length ? `<p class="page-sub">${inr(total)} across ${accs.length - archived.length} account${accs.length - archived.length === 1 ? '' : 's'}</p>` : ''}</div>
     <button class="btn sq-btn" data-add aria-label="Add account">${icon('plus')}</button></div>
   ${groups.map(([t, list]) => { const sum = list.reduce((s, a) => s + C.accountBalance(a) * C.fxRate(a.currency), 0), shut = ui.closed.has(t);
-    return `<section class="sec ${shut ? 'closed' : ''}" style="margin-top:.75rem"><button class="sec-head" data-grp="${t}">${icon('chev', 'icon-svg i16 chev')}<span class="t">${ACC_GROUP[t]}</span><span class="count">${list.length}</span>
+    return `<section class="sec ${shut ? 'closed' : ''}" style="margin-top:.75rem"><button class="sec-head" data-grp="${t}">${icon('chev', 'icon-svg i16 chev')}<span class="t">${t}</span><span class="count">${list.length}</span>
       <b class="ml-auto ${sum < 0 ? 'neg' : ''}">${inr(sum)}</b></button>
       <div class="sec-body acc-list">${list.map(a => { const bal = C.accountBalance(a);
         return `<div class="acc-row" data-acc="${a.id}" style="--c:${accColor(a)}">${tile(a)}<div class="grow"><div class="row" style="gap:.375rem"><b class="truncate">${esc(a.name)}</b>${a.is_default ? '<span class="star" title="Default">★</span>' : ''}</div>
           <span class="xs muted truncate">${esc([a.bank, a.last4 && '•• ' + a.last4].filter(Boolean).join(' · ')) || esc(a.type)}${a.credit_limit ? ' · ' + inr(Number(a.credit_limit) + bal) + ' available' : ''}</span></div>
           <b class="${bal < 0 ? 'neg' : ''}" style="white-space:nowrap">${money(a, bal)}</b><button class="icon-btn" data-menu="${a.id}" aria-label="More">${icon('more')}</button></div>`; }).join('')}</div></section>`; }).join('')}
+  ${loans.length ? (() => { const sum = loans.reduce((s2, l) => s2 + (Number(l.outstanding) || 0), 0), shut = ui.closed.has('LOANS');
+    return `<section class="sec ${shut ? 'closed' : ''}" style="margin-top:.75rem"><button class="sec-head" data-grp="LOANS">${icon('chev', 'icon-svg i16 chev')}<span class="t">Loans</span><span class="count">${loans.length}</span><b class="ml-auto neg">${inr(sum)}</b></button>
+      <div class="sec-body acc-list">${loans.map(l => `<div class="acc-row" data-loan="${l.id}" style="--c:var(--neg)"><span class="acc-tile" style="background:color-mix(in srgb, var(--neg) 12%, var(--card));color:var(--neg)">${icon('landmark', 'icon-svg i16')}</span>
+        <div class="grow"><b class="truncate">${esc(l.name)}</b><span class="xs muted truncate" style="display:block">${esc([l.type, l.lender, l.emi && inr(l.emi) + '/mo EMI'].filter(Boolean).join(' · '))}</span></div><b class="neg" style="white-space:nowrap">${inr(-(Number(l.outstanding) || 0), { full: true })}</b></div>`).join('')}
+        <p class="xs muted" style="padding:.5rem 1rem">Loans are managed in Wealth → Liabilities. They're not counted in the account total above.</p></div></section>`; })() : ''}
   ${!accs.length ? `<section class="card center" style="margin-top:1rem"><p class="big-icon">🏦</p><b>No accounts yet</b><p class="muted">Add your banks, cards, cash and brokers to manage balances and transactions in one place.</p><button class="btn" data-add>Add your first account</button></section>` : ''}
   ${archived.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Archived</p><section class="card p0 acc-list">${archived.map(a => `<div class="acc-row" data-acc="${a.id}">${tile(a)}<div class="grow muted">${esc(a.name)}</div><span class="muted">${money(a, C.accountBalance(a))}</span><button class="icon-btn" data-menu="${a.id}" aria-label="More">${icon('more')}</button></div>`).join('')}</section>` : ''}`;
   root.onclick = e => {
     if (e.target.closest('[data-add]')) return openAccountForm();
     const g = e.target.closest('[data-grp]')?.dataset.grp; if (g) { ui.closed.has(g) ? ui.closed.delete(g) : ui.closed.add(g); return render(root, { query }); }
+    if (e.target.closest('[data-loan]')) { location.hash = '#/wealth?tab=liabilities'; return; }
     const m = e.target.closest('[data-menu]'); if (m) return accMenu(m, S.get('Accounts', m.dataset.menu));
     const id = e.target.closest('[data-acc]')?.dataset.acc;
     if (id) { ui.tab = 'tx'; location.hash = `#/accounts/${id}`; }

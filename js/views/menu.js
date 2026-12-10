@@ -76,7 +76,7 @@ export function notifications() {
       if (a.asset_type === 'Loan Given' && a.expected_back && a.expected_back < C.today() && C.assetValue(a) > 0) out.push({ i: 'bank', t: `${a.counterparty || a.name} still owes ${inr(C.assetValue(a))}`, d: `Expected back ${niceDate(a.expected_back)}`, h: '#/wealth' });
     }
   }
-  if (P.reminder('snapshot')) { const last = C.snapshots().at(-1); if (!last || (new Date(C.today()) - new Date(last.date)) / 864e5 > 30) out.push({ i: 'trend', t: 'Time for a net worth snapshot', d: last ? `Last one was ${niceDate(last.date)}` : 'Take your first one', h: '#/wealth?tab=snapshots' }); }
+  if (P.reminder('snapshot')) { const last = C.snapshots().at(-1); if (!last || (new Date(C.today()) - new Date(last.date)) / 864e5 > 30) out.push({ i: 'trend', t: 'Time for a net worth snapshot', d: last ? `Last one was ${niceDate(last.date)}` : 'Take your first one', h: '#/wealth?tab=insights&view=snapshots' }); }
   if (P.reminder('goals')) { const off = S.all('Goals').filter(g => C.goalStatus(g).status === 'Off track'); if (off.length) out.push({ i: 'target', t: `${off.length} goal${off.length > 1 ? 's are' : ' is'} off track`, d: off.map(g => g.name).join(', '), h: '#/more/goals' }); }
   return out;
 }

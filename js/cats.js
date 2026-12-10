@@ -26,6 +26,6 @@ export const PROVIDERS = {
 export const providerKind = type => type === 'Broker' ? 'broker' : type === 'Wallet' ? 'wallet' : (type === 'Bank account' || type === 'Credit card') ? 'bank' : null;
 
 export const ACC_EMOJI = { 'Bank account': '🏦', 'Credit card': '💳', 'Cash': '💵', 'Wallet': '📱', 'Broker': '📈', 'Other': '📦' };
-export const ACC_GROUP = { 'Bank account': 'Banks', 'Credit card': 'Credit cards', 'Cash': 'Cash', 'Wallet': 'Wallets', 'Broker': 'Brokers', 'Other': 'Other' };
+export const ACC_GROUP = { 'Bank account': 'Banks', 'Credit card': 'Credit cards', 'Cash': 'Cash & Wallets', 'Wallet': 'Cash & Wallets', 'Broker': 'Brokers', 'Other': 'Other' };
 export const ACC_ICONS = ['🏦', '💳', '💵', '📱', '💰', '🏧', '🪙', '💸', '📦', '🎁', '📈', '🐷'];
 export const ACC_COLORS = ['#2c6e49', '#1e4d8c', '#7b3f7a', '#b45309', '#c0392b', '#0f766e', '#57606a', '#a16207'];

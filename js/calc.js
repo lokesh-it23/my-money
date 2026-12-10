@@ -86,10 +86,12 @@ const GROWS = new Set(['Bank FD', 'Corporate FD', 'Recurring Deposit']);
 export function assetValue(a) {
   if (a.status === 'closed') return 0;
   let v = Number(a.current_value) || 0;
-  if (GROWS.has(a.asset_type) && Number(a.interest_rate) > 0 && a.bought_on && Number(a.invested) > 0) {
+  const det = assetDetails(a);
+  if ((GROWS.has(a.asset_type) || a.asset_type === 'Bond / Debenture') && det.auto !== false && Number(a.interest_rate) > 0 && a.bought_on && Number(a.invested) > 0 && !(a.asset_type === 'Bond / Debenture' && !det.auto)) {
     const end = a.maturity_date && a.maturity_date < today() ? a.maturity_date : today();
     const yrs = Math.max(0, (new Date(end) - new Date(a.bought_on)) / (365.25 * 864e5));
-    v = Number(a.invested) * Math.pow(1 + Number(a.interest_rate) / 400, 4 * yrs);
+    const n = { Monthly: 12, Quarterly: 4, 'Half-yearly': 2, Yearly: 1, Simple: 0 }[det.compounding || 'Quarterly'];
+    v = n ? Number(a.invested) * Math.pow(1 + Number(a.interest_rate) / 100 / n, n * yrs) : Number(a.invested) * (1 + Number(a.interest_rate) / 100 * yrs);
   }
   return v * fxRate(a.currency);
 }
@@ -120,9 +122,17 @@ export function investments() {
 export function snapshots() { return [...S.all('Snapshots')].sort((a, b) => a.date.localeCompare(b.date)); }
 
 // ── Allocation ──────────────────────────────────────────────────────
+/** Extra, type-specific fields of a holding (stored as JSON in the "details" column). */
+export function assetDetails(a) { try { return typeof a.details === 'object' && a.details ? a.details : JSON.parse(a.details || '{}'); } catch { return {}; } }
+/** Value of a holding split across asset classes (uses a custom split such as EPF 15% equity / 85% debt when set). */
+export function classSplit(a) {
+  const v = assetValue(a), sp = assetDetails(a).alloc;
+  if (sp && typeof sp === 'object') { const t = Object.values(sp).reduce((x, y) => x + Number(y || 0), 0); if (t > 0) return Object.fromEntries(Object.entries(sp).filter(([, p]) => p > 0).map(([k, p]) => [k, v * p / t])); }
+  return { [a.category || 'Other']: v };
+}
 export function allocation() {
   const by = {};
-  for (const a of activeAssets()) if (!a.exclude_allocation) by[a.category || 'Other'] = (by[a.category || 'Other'] || 0) + assetValue(a);
+  for (const a of activeAssets()) if (!a.exclude_allocation) for (const [k, v] of Object.entries(classSplit(a))) by[k] = (by[k] || 0) + v;
   for (const a of activeAccounts()) if (!a.exclude_allocation) { const b = accountBalance(a); if (b > 0) by['Cash & Savings'] = (by['Cash & Savings'] || 0) + b; }
   const total = Object.values(by).reduce((x, y) => x + y, 0);
   return { by, total };

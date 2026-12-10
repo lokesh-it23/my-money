@@ -3,15 +3,17 @@ import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ASSET_CLASSES, GEOGRAPHIES } from '../schema.js';
 import { icon } from '../icons.js';
-import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE } from '../ui.js';
+import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE, menu } from '../ui.js';
+import { lucide } from '../caticons.js';
 import { renderAssets, openAssetForm, openAssetDetail, openAddPicker } from './assets.js';
 import { renderLiabilities, openLoanForm } from './loans.js';
 import { takeSnapshot } from './overview.js';
 
-const TABS = [['assets', 'Assets'], ['liabilities', 'Liabilities'], ['insights', 'Insights'], ['allocation', 'Allocation'], ['snapshots', 'History']];
+const TABS = [['assets', 'Assets'], ['liabilities', 'Liabilities'], ['insights', 'Insights'], ['allocation', 'Allocation']];
 
 export function render(root, { query }) {
-  const tab = query.get('tab') || 'assets';
+  let tab = query.get('tab') || 'assets';
+  if (tab === 'snapshots') { tab = 'insights'; query.set('view', 'snapshots'); }
   if (query.get('new') === 'asset') { history.replaceState(null, '', '#/wealth'); setTimeout(() => openAddPicker('asset'), 50); }
   if (query.get('new') === 'liability') { history.replaceState(null, '', '#/wealth?tab=liabilities'); setTimeout(() => openAddPicker('liability'), 50); }
   const w = C.wealth();
@@ -19,10 +21,15 @@ export function render(root, { query }) {
     <p class="muted">Net worth ${inr(w.netWorth)} · assets ${inr(w.assets)} · liabilities ${inr(w.liabilities)}</p>
     <nav class="subnav">${TABS.map(([k, l]) => `<a href="#/wealth?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav><div id="wtab"></div>`;
   const el = root.querySelector('#wtab');
-  ({ assets: el2 => renderAssets(el2, query.get('cls')), liabilities: renderLiabilities, insights, allocation: el2 => allocation(el2, query.get('view') || 'asset'), snapshots })[tab]?.(el);
+  ({ assets: el2 => renderAssets(el2, query.get('cls')), liabilities: renderLiabilities, insights: el2 => insightsTab(el2, query.get('view') || 'investments'), allocation: el2 => allocation(el2, query.get('view') || 'asset') })[tab]?.(el);
 }
 
-// ── Insights ────────────────────────────────────────────────────────
+// ── Insights (Investments | Snapshots) ──────────────────────────────
+function insightsTab(el, view) {
+  el.innerHTML = `<div class="seg">${[['investments', 'Investments'], ['snapshots', 'Snapshots']].map(([k, l]) => `<button data-iv="${k}" class="${view === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="iv"></div>`;
+  el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-iv]')?.dataset.iv; if (v) location.hash = `#/wealth?tab=insights&view=${v}`; };
+  (view === 'snapshots' ? snapshots : insights)(el.querySelector('#iv'));
+}
 function insights(el) {
   const inv = C.investments();
   const months = Array.from({ length: 12 }, (_, i) => C.addMonths(C.ym(), i - 11));
@@ -36,15 +43,16 @@ function insights(el) {
   const top5 = biggest.reduce((s, a) => s + C.assetValue(a), 0);
   const perf = assets.filter(a => C.assetInvested(a) > 0).map(a => ({ a, g: C.assetValue(a) - C.assetInvested(a), p: (C.assetValue(a) - C.assetInvested(a)) / C.assetInvested(a) })).sort((x, y) => y.p - x.p);
   el.innerHTML = `
-  <section class="card stat-grid">
-    <div><p class="eyebrow">Current value</p><p class="mid">${inr(inv.value, { full: true })}</p><p class="hint">Values are as you last saved them</p></div>
-    <div><p class="eyebrow">Invested</p><p class="mid">${inr(inv.invested)}</p></div>
-    <div><p class="eyebrow">Overall gain</p><p class="mid ${inv.gain >= 0 ? 'pos' : 'neg'}">${inr(inv.gain, { sign: true })} (${pct(inv.pct, 1)})</p></div>
-  </section>
+  <section class="card"><div class="row between"><span class="label">Current value</span><span class="xs muted">Prices as of ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>
+    <p style="font-size:1.75rem;font-weight:600;letter-spacing:-.02em;margin:.375rem 0 .125rem">${inr(inv.value, { full: true })}</p>
+    <p class="xs muted">${(() => { const at = Number(localStorage.getItem('mm_px_at') || 0); if (!at) return 'Values are as you last saved them'; const m = Math.round((Date.now() - at) / 60000); return `Prices updated ${m < 1 ? 'just now' : m < 60 ? m + 'm ago' : Math.round(m / 60) + 'h ago'}`; })()}</p>
+    <div class="grid2" style="margin-top:.875rem;padding-top:.875rem;border-top:1px solid var(--line)"><div><span class="label">Invested</span><p style="font-weight:600;margin-top:.25rem">${inr(inv.invested)}</p></div>
+      <div><span class="label">Overall gain</span><p class="${inv.gain >= 0 ? 'pos' : 'neg'}" style="font-weight:600;margin-top:.25rem">${inr(inv.gain, { sign: true })} (${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)})</p></div></div></section>
   <section class="card"><h2>Monthly investments</h2>
     <p class="muted small">${inr(sum12)} in the last 12 months${active ? `, about ${inr(sum12 / active)} in months you invested` : ''}</p>
     ${barChart(monthly)}
-    <p class="hint">From Investment transactions and holdings marked "Count in monthly investments". Sales are not subtracted. <a href="#/money">See transactions →</a></p></section>
+    <div class="row between small" style="margin-top:.25rem"><b>${esc(monthly.at(-1).label)}: ${inr(monthly.at(-1).value)}</b><a class="arrow-link" href="#/money">See transactions →</a></div>
+    <p class="hint">From buys and Investment transactions. Sales are not subtracted.</p></section>
   <section class="card"><div class="row between"><h2>By asset class</h2><a class="small" href="#/wealth?tab=allocation">See allocation →</a></div>
     ${Object.entries(byClass).sort((a, b) => b[1].v - a[1].v).map(([k, c]) => `<div class="kv"><span><i class="dot" style="background:${CLASS_COLORS[k]}"></i>${esc(k)} <span class="muted small">${pct(c.v / total)}</span></span><b>${inr(c.v)}</b></div>
       <div class="row between small muted"><span>Invested ${inr(c.i)}</span><span class="${c.v - c.i >= 0 ? 'pos' : 'neg'}">${inr(c.v - c.i, { sign: true })} (${pct(c.i ? (c.v - c.i) / c.i : 0, 1)})</span></div>${bar(c.v / total, CLASS_COLORS[k], `${k}: ${inr(c.v)} · ${pct(c.v / total)}`)}`).join('') || '<p class="muted">No holdings yet.</p>'}</section>
@@ -64,6 +72,7 @@ function allocation(el, view) {
   ({ asset: assetAlloc, geography, sip })[view](el.querySelector('#av'));
 }
 
+const allocUI = { open: new Set(), sel: null };
 function assetAlloc(el) {
   const targets = S.settingJSON('allocation_targets', {});
   const thr = (Number(S.setting('rebalance_threshold')) || 5) / 100;
@@ -84,18 +93,25 @@ function assetAlloc(el) {
     ${tSum !== 100 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>
   <section class="panel"><h3 style="margin-bottom:.75rem">Current allocation</h3>
     ${total ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} categor${off.length > 1 ? 'ies are' : 'y is'} off by over ${pct(thr)}.` : 'Balanced. Every category is within ' + pct(thr) + ' of its target.'}</span></div>` : '<p class="muted small">Add assets to see your allocation.</p>'}
-    ${total ? `${donut(rows.map(r => ({ label: r.c, value: r.cur, color: CLASS_COLORS[r.c] })), inr(total), 'Total')}
-    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<div class="legend-row"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span></div>`).join('')}</div>
+    ${total ? `${(() => { const sr = rows.find(r => r.c === allocUI.sel); return donut(rows.map(r => ({ label: r.c, value: r.cur, color: allocUI.sel && allocUI.sel !== r.c ? 'color-mix(in srgb, ' + CLASS_COLORS[r.c] + ' 30%, var(--card))' : CLASS_COLORS[r.c] })), sr ? inr(sr.cur) : inr(total), sr ? `${sr.c} · ${pct(sr.act, 1)}` : 'Total'); })()}
+    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<div class="legend-row ${allocUI.sel && allocUI.sel !== r.c ? 'dim' : ''} ${allocUI.sel === r.c ? 'sel' : ''}" data-lsel="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span></div>`).join('')}</div>
     <div class="tva"><h3 style="margin-bottom:.25rem">Target vs Actual</h3>
-      ${rows.map(r => `<div class="tva-row"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted')}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
+      ${rows.map(r => `<div class="tva-row" data-tva="${esc(r.c)}"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted' + (allocUI.open.has(r.c) ? ' rot' : ''))}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
         <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b><span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span></span></div>
-        <div style="margin:.25rem 0 0 1.625rem">${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></div></div>`).join('')}
+        <div style="margin:.25rem 0 0 1.625rem">${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></div>
+        ${allocUI.open.has(r.c) ? `<div class="tva-sub">${(() => { const by = {}; for (const a of C.activeAssets()) if (!a.exclude_allocation) { const v = C.classSplit(a)[r.c]; if (v) by[a.asset_type] = (by[a.asset_type] || 0) + v; }
+          if (r.c === 'Cash & Savings') { const cash = C.activeAccounts().filter(x => !x.exclude_allocation).reduce((s2, x) => s2 + Math.max(0, C.accountBalance(x)), 0); if (cash) by['Bank & cash accounts'] = (by['Bank & cash accounts'] || 0) + cash; }
+          return Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<div class="snap-item"><span>${esc(k)}</span><span><b>${pct(total ? v / total : 0, 1)}</b> <span class="xs muted">${inr(v)}</span></span></div>`).join('') || '<p class="xs muted">Nothing held in this class yet.</p>'; })()}</div>` : ''}</div>`).join('')}
     </div>` : ''}</section>
   ${total && rows.length ? `<section class="panel"><h3 class="row" style="gap:.5rem">${icon('target', 'icon-svg i16')} Insights</h3>
     ${over.gap > 0.02 ? `<div class="insight a">${icon('bulb')}<div><b>Trim ${esc(over.c)}</b><p>Overweight by ${(over.gap * 100).toFixed(1)}%. Reducing ${inr(-over.diff)} brings it to your ${pct(over.tgt)} target.</p></div></div>` : ''}
     ${under.gap < -0.02 ? `<div class="insight">${icon('bulb')}<div><b>Boost ${esc(under.c)}</b><p>Underweight by ${(-under.gap * 100).toFixed(1)}%. Adding ${inr(under.diff)} closes the gap to ${pct(under.tgt)}.</p></div></div>
       <div class="insight">${icon('bulb')}<div><b>Next investment</b><p>Route your next SIP or lump-sum to ${esc(under.c)} for the biggest impact on balance.</p></div></div>` : ''}
     ${rows.filter(r => Math.abs(r.gap) <= 0.02 && r.tgt).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.c)} on target</b><p>Well within your target range.</p></div></div>`).join('')}</section>` : ''}`;
+  el.addEventListener('click', e => {
+    const tv = e.target.closest('[data-tva]')?.dataset.tva; if (tv) { allocUI.open.has(tv) ? allocUI.open.delete(tv) : allocUI.open.add(tv); return assetAlloc(el); }
+    const ls = e.target.closest('[data-lsel]')?.dataset.lsel; if (ls) { allocUI.sel = allocUI.sel === ls ? null : ls; return assetAlloc(el); }
+  }, { once: true });
   el.querySelector('[data-edit]').onclick = () => sheet('Target allocation', `<form class="form" id="ta">
     ${ASSET_CLASSES.map(c => `<label>${esc(c)} %<input name="${esc(c)}" type="number" min="0" max="100" step="any" value="${targets[c] || 0}"></label>`).join('')}
     <label>Flag categories off by more than (%)<input name="__thr" type="number" step="any" value="${S.setting('rebalance_threshold') || 5}"></label>
@@ -178,33 +194,82 @@ function sip(el) {
 }
 
 // ── Snapshots ───────────────────────────────────────────────────────
-function snapshots(el, metric = 'net_worth') {
-  const w = C.wealth(), snaps = C.snapshots(), st = C.snapshotStats();
+const snapUI = { metric: 'net_worth', open: null, tab: 'items', openCls: new Set() };
+const parseBr = sn => { try { return JSON.parse(sn.breakdown || '{}'); } catch { return {}; } };
+function snapshots(el) {
+  const w = C.wealth(), snaps = C.snapshots(), st = C.snapshotStats(), metric = snapUI.metric;
   const pts = snaps.map(s => ({ label: new Date(s.date).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }), value: Number(s[metric]) || 0 }));
-  const first = snaps[0];
-  el.innerHTML = `
-  <div class="row between"><p class="muted small">${snaps.length} snapshots${first ? ' · tracking since ' + new Date(first.date).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : ''}</p><button class="btn small" data-snap>Take new snapshot</button></div>
-  <section class="card"><p class="eyebrow">Your current net worth</p><p class="big">${inr(w.netWorth, { full: true })}</p>
-    <div class="stat-grid"><div><p class="eyebrow">Assets</p><b class="pos">${inr(w.assets)}</b></div><div><p class="eyebrow">Liabilities</p><b class="neg">${inr(w.liabilities)}</b></div></div></section>
-  <section class="card"><div class="row between"><h2>History</h2>
-    <div class="seg small">${[['net_worth', 'Net worth'], ['total_assets', 'Assets'], ['total_liabilities', 'Liabilities']].map(([k, l]) => `<button data-mt="${k}" class="${k === metric ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-    ${lineChart(pts, { color: metric === 'total_liabilities' ? 'var(--neg)' : 'var(--brand)' })}</section>
-  ${st ? `<div class="stat-grid"><div class="stat"><span class="eyebrow">Growth</span><b class="${st.growth >= 0 ? 'pos' : 'neg'}">${inr(st.growth, { sign: true })}</b><span class="small muted">${pct(st.growthPct, 1)} total</span></div>
-    <div class="stat"><span class="eyebrow">Best month</span><b class="pos">${inr(st.best.d, { sign: true })}</b><span class="small muted">${new Date(st.best.date).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span></div>
-    <div class="stat"><span class="eyebrow">Avg / snapshot</span><b>${inr(st.avg, { sign: true })}</b><span class="small muted">${snaps.length} snapshots total</span></div></div>` : ''}
-  <section class="card flush"><ul class="list">${[...snaps].reverse().map((s, i) => `<li data-sn="${s.id}"><div class="grow"><b>${niceDate(s.date)}</b>${i === 0 ? ' <span class="tag">Latest</span>' : ''}<span class="muted small">${esc(s.note || '')}</span></div><b>${inr(s.net_worth)}</b></li>`).join('') || '<li class="muted">No snapshots yet. Take one to start your history.</li>'}</ul></section>`;
-  el.onclick = async e => {
-    if (e.target.closest('[data-snap]')) { takeSnapshot(); return; }
-    if (e.target.dataset.mt) { snapshots(el, e.target.dataset.mt); return; }
-    const id = e.target.closest('[data-sn]')?.dataset.sn; if (!id) return;
-    const s = S.get('Snapshots', id); let br = {}; try { br = JSON.parse(s.breakdown || '{}'); } catch {}
-    sheet(`Snapshot · ${niceDate(s.date)}`, `<div class="stat-grid"><div class="stat"><span class="eyebrow">Net worth</span><b>${inr(s.net_worth)}</b></div>
-      <div class="stat"><span class="eyebrow">Assets</span><b class="pos">${inr(s.total_assets)}</b></div><div class="stat"><span class="eyebrow">Liabilities</span><b class="neg">${inr(s.total_liabilities)}</b></div></div>
-      ${br.assets ? `<p class="eyebrow pad">Recorded line items</p>${Object.entries(br.assets).map(([k, v]) => `<div class="kv small"><span>${esc(k)}</span><span>${inr(v)}</span></div>`).join('')}${Object.entries(br.liabilities || {}).map(([k, v]) => `<div class="kv small"><span>${esc(k)}</span><span class="neg">${inr(v)}</span></div>`).join('')}` : ''}
-      <form class="form" id="snf"><label>Note<input name="note" value="${esc(s.note)}" placeholder="e.g. Bonus received"></label><div class="row gap"><button type="button" class="btn danger ghost" id="del">Delete</button><button class="btn grow">Save note</button></div></form>`,
-    { onMount(m, close) {
-      m.querySelector('#snf').onsubmit = ev => { ev.preventDefault(); S.update('Snapshots', id, { note: ev.target.note.value }); close(); };
-      m.querySelector('#del').onclick = async () => { if (await confirmBox('Delete this snapshot?')) { S.remove('Snapshots', id); close(); } };
-    } });
+  const sched = S.setting('auto_snapshot') || 'Off';
+  const rev = [...snaps].reverse();
+  const lineItems = br => {
+    const items = br.items || [];
+    const group = k => { const g = {}; (items.length ? items.filter(x => x.k === k) : Object.entries(k === 'a' ? br.assets || {} : br.liabilities || {}).map(([c, v]) => ({ c, n: c, v }))).forEach(x => (g[x.c] ||= []).push(x)); return g; };
+    const block = (k, title) => { const g = group(k); const n = Object.values(g).reduce((s, l) => s + l.length, 0);
+      return `<p class="micro" style="margin:.75rem 0 .25rem">${title} (${n})</p>${Object.entries(g).sort((x, y) => y[1].reduce((s, i) => s + i.v, 0) - x[1].reduce((s, i) => s + i.v, 0)).map(([c, list]) => { const key = k + c, op = snapUI.openCls.has(key);
+        return `<button class="snap-cls" data-cls="${esc(key)}">${icon('chevr', 'icon-svg i12 ' + (op ? 'rot' : ''))}<span class="grow">${esc(c)} <span class="xs muted">(${list.length})</span></span><b class="${k === 'l' ? 'neg' : ''}">${inr(list.reduce((s, i) => s + i.v, 0))}</b></button>
+          ${op && items.length ? list.map(i => `<div class="snap-item"><span class="truncate">${esc(i.n)}</span><span>${inr(i.v)}</span></div>`).join('') : ''}`; }).join('') || '<p class="xs muted">None</p>'}`; };
+    return items.length || br.assets ? block('a', 'Assets') + block('l', 'Liabilities') : '<p class="xs muted" style="margin-top:.5rem">Past entry: totals only, no line items.</p>';
   };
+  const whatChanged = (sn, i) => {
+    const prev = rev[i + 1]; if (!prev) return '<p class="xs muted" style="margin-top:.5rem">This is your first snapshot, so there is nothing to compare with yet.</p>';
+    const d = sn.net_worth - prev.net_worth, b1 = parseBr(sn), b0 = parseBr(prev);
+    const head = `<p class="small" style="margin-top:.5rem">vs ${niceDate(prev.date)} · <b class="${d >= 0 ? 'pos' : 'neg'}">${inr(d, { sign: true })}</b> <span class="xs ${d >= 0 ? 'pos' : 'neg'}">${prev.net_worth ? (d >= 0 ? '+' : '') + pct(d / Math.abs(prev.net_worth), 1) : ''}</span></p>`;
+    if (!b1.assets || !b0.assets) return head + '<p class="xs muted">One of these is a past entry, which records totals only. The change above is exact; there are no line items to compare.</p>';
+    const rows = []; for (const [k, src] of [['assets', 1], ['liabilities', -1]]) for (const c of new Set([...Object.keys(b1[k] || {}), ...Object.keys(b0[k] || {})])) { const x = (b1[k]?.[c] || 0) - (b0[k]?.[c] || 0); if (Math.round(x)) rows.push([c + (src < 0 ? ' (debt)' : ''), x * src]); }
+    return head + (rows.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])).map(([c, x]) => `<div class="snap-item"><span>${esc(c)}</span><span class="${x >= 0 ? 'pos' : 'neg'}">${inr(x, { sign: true })}</span></div>`).join('') || '<p class="xs muted">No change by category.</p>');
+  };
+  el.innerHTML = `
+  <div class="row between" style="margin-bottom:.75rem"><span class="xs muted">${snaps.length} snapshot${snaps.length === 1 ? '' : 's'}${snaps[0] ? ' · Tracking since ' + new Date(snaps[0].date).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : ''}</span>
+    <div class="row" style="gap:.375rem"><button class="btn ghost sq-btn" data-past title="Add past entry" aria-label="Add past entry">${lucide('calendar')}</button><button class="btn small" data-snap>Take new snapshot</button></div></div>
+  <div class="row between"><div class="seg small" style="margin:0">${[['net_worth', 'Net Worth'], ['total_assets', 'Assets'], ['total_liabilities', 'Liabilities']].map(([k, l]) => `<button data-mt="${k}" class="${k === metric ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <button class="btn ghost small" data-auto title="Auto snapshot schedule">${lucide('clock')} ${esc(sched)}</button></div>
+  <section class="card" style="margin-top:.75rem"><span class="label">Your current net worth</span><p class="big ${w.netWorth < 0 ? 'neg' : ''}" style="font-size:1.75rem;margin:.375rem 0">${inr(w.netWorth, { full: true })}</p>
+    <div class="grid2"><div><span class="label">Assets</span><p class="pos" style="font-weight:600">${inr(w.assets)}</p></div><div><span class="label">Liabilities</span><p class="neg" style="font-weight:600">${inr(w.liabilities)}</p></div></div>
+    ${!snaps.length ? `<div style="border-top:1px solid var(--line);margin-top:1rem;padding-top:1rem"><p class="small">Snapshots record your net worth at a point in time so you can track growth over months.</p>
+      <button class="btn full" data-snap>Take your first snapshot</button><button class="btn ghost full" data-past>Add past entry</button><p class="hint">Tracked your net worth somewhere else before this? Add those months as past entries so your chart starts with real history.</p></div>` : ''}</section>
+  ${snaps.length ? `<section class="card"><h3>${{ net_worth: 'Net worth', total_assets: 'Assets', total_liabilities: 'Liabilities' }[metric]} history</h3><p class="xs muted">Values in ₹ INR</p>${pts.length > 1 ? lineChart(pts, { color: metric === 'total_liabilities' ? 'var(--neg)' : 'var(--brand)' }) : '<p class="muted small">Take one more snapshot to see the chart.</p>'}</section>` : ''}
+  ${st ? `<div class="stack"><div class="stat"><span class="label">Growth</span><b class="${st.growth >= 0 ? 'pos' : 'neg'}">${inr(st.growth, { sign: true })}</b><span class="xs muted">${pct(st.growthPct, 1)} total</span></div>
+    <div class="stat"><span class="label">Best month</span><b class="pos">${inr(st.best.d, { sign: true })}</b><span class="xs muted">${new Date(st.best.date).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span></div>
+    <div class="stat"><span class="label">Avg / snapshot</span><b>${inr(st.avg, { sign: true })}</b><span class="xs muted">${snaps.length} snapshots total</span></div></div>` : ''}
+  ${snaps.length ? `<section class="card p0" style="margin-top:.75rem"><div style="padding:1rem 1rem .25rem"><h3>Snapshot history</h3><p class="xs muted">Tap a snapshot to view recorded line items</p></div>
+    ${rev.map((sn, i) => { const op = snapUI.open === sn.id, br = parseBr(sn);
+      return `<div class="snap-row ${op ? 'open' : ''}"><div class="row gap" data-sn="${sn.id}" style="cursor:pointer">${icon('chev', 'icon-svg i14 ' + (op ? '' : 'rotm'))}<div class="grow"><b style="font-weight:500">${new Date(sn.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</b>
+        ${i === 0 ? ' <span class="xs">🏆 Latest</span>' : i === rev.length - 1 ? ' <span class="xs">🌱 Baseline</span>' : ''}${sn.note ? `<span class="xs muted" style="display:block">${esc(sn.note)}</span>` : ''}${!br.assets ? '<span class="xs muted" style="display:block">Past entry</span>' : ''}</div>
+        <b class="${sn.net_worth < 0 ? 'neg' : ''}">${inr(sn.net_worth)}</b>${op ? `<button class="icon-btn" data-edit="${sn.id}" aria-label="Edit label">${icon('pencil')}</button><button class="icon-btn" data-del="${sn.id}" aria-label="Delete">${lucide('trash-2')}</button>` : ''}</div>
+        ${op ? `<div class="snap-body"><div class="seg small" style="margin:.5rem 0 0">${[['items', 'Line items'], ['changed', 'What changed']].map(([k, l]) => `<button data-stab="${k}" class="${snapUI.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          ${snapUI.tab === 'items' ? lineItems(br) : whatChanged(sn, i)}</div>` : ''}</div>`; }).join('')}</section>` : ''}`;
+  el.onclick = async e => {
+    const t = e.target.closest('[data-mt],[data-snap],[data-past],[data-auto],[data-sn],[data-stab],[data-cls],[data-edit],[data-del]'); if (!t) return;
+    const ds = t.dataset;
+    if (ds.mt) { snapUI.metric = ds.mt; return snapshots(el); }
+    if ('snap' in ds) return sheet('Take snapshot', `<form class="form" id="ts"><label>Label <span class="xs">(optional)</span><input name="note" placeholder="e.g. Regular March audit, job change"></label>
+      <p class="hint">A label helps you remember what was happening at this point in time.</p><button class="btn full">Take snapshot</button><button type="button" class="btn ghost full" data-close>Cancel</button></form>`,
+      { onMount(m, close) { m.querySelector('#ts').onsubmit = ev => { ev.preventDefault(); takeSnapshot(ev.target.note.value.trim()); close(); }; } });
+    if ('past' in ds) return sheet('Add past entry', `<p class="hint" style="margin-top:0">Record what you were worth on a date that has already passed. Use this for months you tracked somewhere else before moving here.</p>
+      <form class="form" id="pe"><label>Date<input type="date" name="date" max="${C.today()}" required></label><label>Total assets<input name="a" type="number" step="any" placeholder="0" required></label>
+      <label>Total liabilities <span class="xs">(optional)</span><input name="l" type="number" step="any" placeholder="0"></label><label>Label <span class="xs">(optional)</span><input name="note" placeholder="e.g. From my old spreadsheet"></label>
+      <div class="rate-box row between"><b>Net worth</b><b id="pe-nw">₹0</b></div><p class="xs muted">Totals only. This entry plots on the chart but has no line-item breakdown, so What changed compares totals alone.</p>
+      <div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Add entry</button></div></form>`,
+      { onMount(m, close) { const f = m.querySelector('#pe'); f.oninput = () => { m.querySelector('#pe-nw').textContent = inr((Number(f.a.value) || 0) - (Number(f.l.value) || 0), { full: true }); };
+        f.onsubmit = ev => { ev.preventDefault(); const A = Number(f.a.value) || 0, L = Number(f.l.value) || 0;
+          if (S.all('Snapshots').some(x => x.date === f.date.value)) return toast('There is already a snapshot on that date', 'err');
+          S.add('Snapshots', { date: f.date.value, net_worth: A - L, total_assets: A, total_liabilities: L, breakdown: '', note: f.note.value.trim() }); close(); toast('Past entry added'); }; } });
+    if ('auto' in ds) return menu(t, ['Off', 'Weekly', 'Biweekly', 'Monthly'].map(k => ({ label: { Off: 'Off', Weekly: 'Weekly · every Monday', Biweekly: 'Biweekly · alternate Mondays', Monthly: 'Monthly · 1st of the month' }[k],
+      icon: sched === k ? icon('check') : '<span style="width:1rem"></span>', onClick: () => { S.setSetting('auto_snapshot', k); toast(k === 'Off' ? 'Auto snapshot off' : `Snapshots will be taken ${k.toLowerCase()} when you open the app`); } })));
+    if (ds.sn) { snapUI.open = snapUI.open === ds.sn ? null : ds.sn; snapUI.tab = 'items'; return snapshots(el); }
+    if (ds.stab) { snapUI.tab = ds.stab; return snapshots(el); }
+    if (ds.cls) { snapUI.openCls.has(ds.cls) ? snapUI.openCls.delete(ds.cls) : snapUI.openCls.add(ds.cls); return snapshots(el); }
+    if (ds.edit) { const sn = S.get('Snapshots', ds.edit); return sheet('Edit label', `<form class="form" id="el"><label>Label<input name="note" value="${esc(sn.note)}"></label><button class="btn full">Save</button></form>`,
+      { onMount(m, close) { m.querySelector('#el').onsubmit = ev => { ev.preventDefault(); S.update('Snapshots', sn.id, { note: ev.target.note.value.trim() }); close(); }; } }); }
+    if (ds.del && await confirmBox('Delete this snapshot?')) { S.remove('Snapshots', ds.del); snapUI.open = null; }
+  };
+}
+
+/** Takes a snapshot on schedule (Weekly / Biweekly / Monthly) when the app opens. */
+export function autoSnapshot() {
+  const k = S.setting('auto_snapshot'); if (!k || k === 'Off') return;
+  const last = C.snapshots().at(-1), today = new Date(C.today());
+  const gap = last ? (today - new Date(last.date)) / 864e5 : Infinity;
+  const due = k === 'Monthly' ? (!last || last.date.slice(0, 7) < C.today().slice(0, 7)) : gap >= (k === 'Weekly' ? 7 : 14);
+  if (due) { takeSnapshot('Auto snapshot', { silent: true }); }
 }

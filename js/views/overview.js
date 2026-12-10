@@ -4,7 +4,7 @@ import { inr, pct, esc, niceDate, sparkline, bar, toast, monthLabel } from '../u
 import { icon } from '../icons.js';
 import { openTxForm } from './txform.js';
 import { dueBanner, reviewRecurring } from './money.js';
-import { goalCard } from './goals.js';
+
 import { openAssetDetail } from './assets.js';
 
 const ui = { wealthOpen: true, invOpen: true, goalsOpen: true, cls: 'All' };
@@ -12,14 +12,36 @@ const ui = { wealthOpen: true, invOpen: true, goalsOpen: true, cls: 'All' };
 const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#e2672a', 'Commodities': '#d4a20b', 'Cash & Savings': '#57606a',
   'Crypto': '#8e44ad', 'Alternatives': '#c2185b', 'Other': '#95a5a6' };
 
-export function takeSnapshot() {
+/** Everything that changed lately: transactions, trades, new holdings and loans, snapshots. */
+export function activity(n = 5) {
+  const amt = (v, sign = '') => sign + inr(Math.abs(Number(v) || 0)).replace('−', '');
+  const ev = [];
+  for (const t of S.all('Transactions')) ev.push({ date: t.date, at: t.created_at || '', title: t.description || C.categoryOf(t), kind: t.type === 'Transfer' ? 'Transfer' : C.categoryOf(t) || t.type,
+    ic: icon(t.type === 'Income' ? 'down' : t.type === 'Transfer' ? 'swap' : 'up', 'icon-svg i16'), tone: t.type === 'Income' ? 'pos' : 'muted', amt: amt(t.amount, t.type === 'Income' ? '+ ' : t.type === 'Expense' ? '− ' : ''), attr: `data-tx="${t.id}"` });
+  for (const tr of S.all('Trades')) { if (tr.note === 'Opening position') continue; const a = S.get('Assets', tr.asset_id); if (!a) continue;
+    const k = { buy: a.asset_type === 'Loan Given' ? 'Lent more' : 'Bought', sell: 'Sold', repay: 'Repayment received', dividend: 'Dividend' }[tr.kind] || tr.kind;
+    ev.push({ date: tr.date, at: tr.created_at || '', title: `${k} · ${a.name}`, kind: Number(tr.units) ? `${Number(tr.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} units` : 'Trade',
+      ic: icon(tr.kind === 'buy' ? 'trend' : 'down', 'icon-svg i16'), tone: tr.kind === 'buy' ? 'blue' : 'pos', amt: amt(tr.amount), attr: `data-asset="${a.id}"` }); }
+  for (const a of S.all('Assets')) ev.push({ date: (a.created_at || a.bought_on || '').slice(0, 10), at: a.created_at || '', title: `Added ${a.name}`, kind: a.asset_type || 'Asset',
+    ic: icon('plus', 'icon-svg i16'), tone: 'blue', amt: amt(C.assetValue(a)), attr: `data-asset="${a.id}"` });
+  for (const l of S.all('Liabilities')) ev.push({ date: (l.created_at || l.start_date || '').slice(0, 10), at: l.created_at || '', title: `Added ${l.name}`, kind: l.type || 'Liability',
+    ic: icon('landmark', 'icon-svg i16'), tone: 'neg', amt: amt(l.outstanding), attr: `data-loan="${l.id}"` });
+  for (const sn of S.all('Snapshots')) ev.push({ date: sn.date, at: sn.created_at || '', title: sn.note ? `Snapshot · ${sn.note}` : 'Net worth snapshot', kind: 'Snapshot',
+    ic: icon('camera', 'icon-svg i16'), tone: 'muted', amt: inr(sn.net_worth), attr: 'data-snapshot' });
+  return ev.filter(e => e.date).sort((x, y) => (y.date + y.at).localeCompare(x.date + x.at)).slice(0, n);
+}
+
+export function takeSnapshot(note = null, { silent = false } = {}) {
   const w = C.wealth();
   const existing = S.all('Snapshots').find(s => s.date === C.today());
   const round = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]));
+  const items = [...C.activeAssets().map(a => ({ k: 'a', c: a.category || 'Other', n: a.name, v: Math.round(C.assetValue(a)) })),
+    ...C.activeAccounts().map(a => ({ k: C.accountBalance(a) >= 0 ? 'a' : 'l', c: C.accountBalance(a) >= 0 ? 'Cash & Savings' : 'Credit Card', n: a.name, v: Math.round(Math.abs(C.accountBalance(a) * C.fxRate(a.currency))) })).filter(x => x.v),
+    ...C.activeLiabilities().map(l => ({ k: 'l', c: l.type || 'Other', n: l.name, v: Math.round(Number(l.outstanding) || 0) }))];
   const row = { date: C.today(), net_worth: Math.round(w.netWorth), total_assets: Math.round(w.assets), total_liabilities: Math.round(w.liabilities),
-    breakdown: JSON.stringify({ assets: round(w.byClass), liabilities: round(w.byLiab) }), note: existing?.note || '' };
+    breakdown: JSON.stringify({ assets: round(w.byClass), liabilities: round(w.byLiab), items }), note: note ?? existing?.note ?? '' };
   if (existing) S.update('Snapshots', existing.id, row); else S.add('Snapshots', row);
-  toast(`Snapshot saved: ${inr(w.netWorth)}`);
+  if (!silent) toast(`Snapshot saved: ${inr(w.netWorth)}`);
 }
 
 function onboarding() {
@@ -58,7 +80,7 @@ export function render(root) {
   const t = C.totals(C.txInRange(...C.monthRange(m)));
   const budgets = S.all('Budgets').filter(b => b.month === m);
   const budgetTotal = budgets.reduce((a, b) => a + (Number(b.amount) || 0), 0);
-  const recent = [...S.all('Transactions')].sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).slice(0, 3);
+  const recent = activity(5);
   const assetShare = w.assets + w.liabilities ? w.assets / (w.assets + w.liabilities) : 1;
   const classes = Object.entries(w.byClass).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const liabs = Object.entries(w.byLiab).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
@@ -82,7 +104,7 @@ export function render(root) {
       : '<div class="nw-change"><span class="xs muted">Take a snapshot to track change over time</span></div>'}
     ${series.length > 1 ? sparkline(series, 300, 60, 'var(--brand)', slabels) : ''}
     ${series.length > 1 ? `<div class="date-row"><span>${snaps[0] ? new Date(snaps[0].date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</span><span>${snapDate}</span></div>` : ''}
-    <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=snapshots">View history →</a></div>
+    <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">View history →</a></div>
   </section>
 
   <p class="label" style="margin:0 0 .5rem">Quick add</p>
@@ -106,10 +128,10 @@ export function render(root) {
 
   <section class="card p0">
     <div class="row between base" style="padding:1rem 1rem .25rem"><span class="label">Recent activity</span><a class="arrow-link" href="#/money">All →</a></div>
-    ${recent.length ? `<ul class="list recent" style="padding:0 1rem .5rem">${recent.map(x => `<li data-tx="${x.id}">
-      <span class="${x.type === 'Income' ? 'pos' : 'muted'}">${icon(x.type === 'Income' ? 'down' : x.type === 'Transfer' ? 'swap' : 'up', 'icon-svg i16')}</span>
-      <div class="grow"><div class="truncate">${esc(x.description || C.categoryOf(x))}</div><span class="xs muted">${relTime(x.date)}</span></div>
-      <b class="${x.type === 'Income' ? 'pos' : ''}">${x.type === 'Income' ? '+ ' : x.type === 'Expense' ? '− ' : ''}${inr(x.amount).replace('−', '')}</b></li>`).join('')}</ul>`
+    ${recent.length ? `<ul class="list recent" style="padding:0 1rem .5rem">${recent.map(x => `<li ${x.attr}>
+      <span class="act-ic ${x.tone}">${x.ic}</span>
+      <div class="grow"><div class="truncate">${esc(x.title)}</div><span class="xs muted">${esc(x.kind)} · ${relTime(x.date)}</span></div>
+      <b class="${x.tone === 'pos' ? 'pos' : ''}">${x.amt}</b></li>`).join('')}</ul>`
       : '<p class="muted small" style="padding:0 1rem 1rem">No entries yet.</p>'}
   </section>
 
@@ -141,7 +163,7 @@ export function render(root) {
   <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals <span class="count">${goals.length}</span>`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
     <div class="sec-body" style="padding:0">
       ${goals.length ? goals.slice(0, 4).map(g => { const st = C.goalStatus(g); const yr = g.target_date ? new Date(g.target_date).getFullYear() : '';
-        return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
+        return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span>${esc(g.icon || '🎯')}</span><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
           <span class="small text3" style="white-space:nowrap">${inr(Number(g.target_amount))}${yr ? ' by ' + yr : ''}</span></div>
           <div class="bar"><span style="width:${st.pct * 100}%;background:${st.status === 'Off track' ? '#b45309' : 'var(--pos)'}" data-tip="${esc(g.name)}: ${inr(st.current)} of ${inr(st.target)}"></span></div>
           <div class="row between xs text3"><span>${pct(st.pct)} complete</span><span>${st.needed > 0 ? `invest ${inr(st.needed)} /mo` : 'on course'}</span></div></div>`; }).join('')
@@ -163,5 +185,7 @@ export function render(root) {
     if (act === 'snap') takeSnapshot();
     const tx = e.target.closest('[data-tx]')?.dataset.tx;
     if (tx) openTxForm(S.get('Transactions', tx));
+    const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) location.hash = '#/wealth?tab=liabilities';
+    if (e.target.closest('[data-snapshot]')) location.hash = '#/wealth?tab=insights&view=snapshots';
   };
 }

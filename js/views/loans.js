@@ -75,12 +75,13 @@ export function openLoanDetail(id) {
     ${balancePts.length > 1 ? `<p class="eyebrow pad">Balance over time</p>${lineChart(balancePts, { h: 140, color: 'var(--neg)' })}` : ''}
     <div class="row gap wrap">${l.status !== 'closed' ? '<button class="btn small" data-a="pay">Record payment</button><button class="btn small ghost" data-a="pre">Prepayment calculator</button>' : ''}
       <button class="btn small ghost" data-a="edit">Edit</button>${l.status !== 'closed' ? '<button class="btn small ghost" data-a="close">Mark as paid off</button>' : '<button class="btn small ghost" data-a="open">Reopen</button>'}</div>
-    ${sched.rows.length ? `<p class="eyebrow pad">Amortization schedule</p><div class="scroll-x"><table class="tbl"><thead><tr><th>Month</th><th>Interest</th><th>Principal</th><th>Balance</th></tr></thead>
+    ${sched.rows.length ? `<div class="row between pad"><p class="eyebrow" style="margin:0">Amortization schedule</p><button class="btn ghost small" data-a="sched">Show schedule</button></div><div class="scroll-x" id="sched" hidden><table class="tbl"><thead><tr><th>Month</th><th>Interest</th><th>Principal</th><th>Balance</th></tr></thead>
       <tbody>${sched.rows.map(r => `<tr><td>${monthName(r.m)}</td><td>${inr(r.interest, { full: true })}</td><td>${inr(r.principal, { full: true })}</td><td>${inr(r.balance, { full: true })}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${payments.length ? `<p class="eyebrow pad">Payments recorded</p><ul class="list">${payments.map(t => `<li><div class="grow">${niceDate(t.date)}</div><b>${inr(t.amount)}</b></li>`).join('')}</ul>` : ''}`,
   { onMount(el, close) {
     el.addEventListener('click', async e => {
-      const a = e.target.dataset.a; if (!a) return;
+      const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+      if (a === 'sched') { const t = el.querySelector('#sched'); t.hidden = !t.hidden; e.target.closest('[data-a]').textContent = t.hidden ? 'Show schedule' : 'Hide schedule'; return; }
       if (a === 'close') { if (await confirmBox('It stops counting in your net worth and moves to Closed loans.', 'Mark as paid off')) { S.update('Liabilities', l.id, { status: 'closed', outstanding: 0 }); close(); } return; }
       if (a === 'open') { S.update('Liabilities', l.id, { status: 'active' }); close(); return; }
       close(); setTimeout(() => a === 'pay' ? recordPayment(l) : a === 'edit' ? openLoanForm(l) : prepay(l), 260);
