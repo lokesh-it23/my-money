@@ -170,7 +170,7 @@ export function donut(parts, centerTop = '', centerBottom = '') {
 function donutFocus(box, k) {
   box.classList.toggle('hl', !!k);
   box.querySelectorAll('[data-k]').forEach(n => n.classList.toggle('on', n.dataset.k === k));
-  const svg = box.querySelector('svg.donut'); if (!svg) return;
+  const svg = box.querySelector('svg.donut'); if (!svg) return;   // a plain bar + legend (e.g. target allocation) only fades
   const [t1, t2] = svg.querySelectorAll('text'), arc = k && svg.querySelector(`.arc[data-k="${CSS.escape(k)}"]`);
   t1.textContent = arc ? arc.dataset.c1 : t1.dataset.def; t2.textContent = arc ? arc.dataset.c2 : t2.dataset.def;
 }

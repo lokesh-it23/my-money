@@ -10,7 +10,7 @@ export const TABS = {
   Budgets: ["id", "month", "category", "amount", "created_at", "updated_at"],
   Snapshots: ["id", "date", "net_worth", "total_assets", "total_liabilities", "breakdown", "note", "created_at", "updated_at"],
   Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id"],
-  SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at"],
+  SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day"],
   Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order"],
   Rules: ["id", "contains", "category", "created_at", "updated_at"],
   Settings: ["key", "value", "description"]

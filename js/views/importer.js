@@ -166,6 +166,7 @@ const log = () => S.settingJSON('import_log', []);
 function addLog(kind, file, n) { const l = [{ kind, file, n, at: new Date().toISOString() }, ...log()].slice(0, 20); S.setSetting('import_log', JSON.stringify(l)); }
 
 export async function render(root) {
+  const qs = new URLSearchParams(location.hash.split('?')[1] || ''); if (qs.get('tab') === 'tx' && !ui._qs) { ui.tab = 'tx'; ui.acc = qs.get('acc') || ''; ui._qs = true; }
   window.__ASSET_TYPES ||= (await import('../schema.js')).ASSET_TYPES;
   const seg = (items, cur, attr, cls = '') => `<div class="wseg ${cls}">${items.map(([k, l]) => `<button data-${attr}="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const picker = (id, list, cur) => `<div class="row" style="gap:.5rem"><span class="small" style="font-weight:500">${id === 'broker' ? 'Broker' : 'Bank'}</span><button class="brand-pick" data-pick="${id}" aria-label="Change ${id} (currently ${esc(cur)})">${tile(cur)}<span>${esc(cur)}</span>${icon('chev', 'icon-svg i14 muted')}</button></div>`;
@@ -190,7 +191,7 @@ export async function render(root) {
       ${ui.tMode === 'bank' ? `<section class="icard"><b>Upload statement</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 2,000 rows')}</div>
           <p class="xs muted" style="margin:0 0 .875rem">We work out the date, narration and debit/credit columns from the file.</p>
           <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('bank', BANKS, ui.bank)}</div>
-          <label class="small" style="display:block;margin-top:.75rem">Add entries to account<select id="tacc" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(C.activeAccounts().map(a => [a.id, a.name]), S.all('Accounts').find(a => a.is_default)?.id || '', { blank: 'No account' })}</select></label>
+          <label class="small" style="display:block;margin-top:.75rem">Add entries to account<select id="tacc" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(C.activeAccounts().map(a => [a.id, a.name]), ui.acc || S.all('Accounts').find(a => a.is_default)?.id || '', { blank: 'No account' })}</select></label>
           <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.bank)}?</summary><p class="small muted">${esc(BANKS[ui.bank])}</p></details></section>`
       : `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">Columns: date, type (Expense / Income / Transfer), category, description, amount, account, tags, notes.</p>
           <button class="btn ghost" data-tpltx>${icon('download', 'icon-svg i14')} Download CSV Template</button></section>

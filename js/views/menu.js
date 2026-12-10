@@ -78,7 +78,8 @@ export function notifications() {
   }
   if (P.reminder('snapshot')) { const last = C.snapshots().at(-1); if (!last || (new Date(C.today()) - new Date(last.date)) / 864e5 > 30) out.push({ i: 'trend', t: 'Time for a net worth snapshot', d: last ? `Last one was ${niceDate(last.date)}` : 'Take your first one', h: '#/wealth?tab=insights&view=snapshots' }); }
   if (P.reminder('goals')) { const off = S.all('Goals').filter(g => C.goalStatus(g).status === 'Off track'); if (off.length) out.push({ i: 'target', t: `${off.length} goal${off.length > 1 ? 's are' : ' is'} off track`, d: off.map(g => g.name).join(', '), h: '#/more/goals' }); }
-  return out;
+  const d = dismissed();   // a reminder you close stays closed until its text changes (new amount, new date…)
+  return out.map(n => ({ ...n, k: 'rem:' + n.t + '|' + C.ym() })).filter(n => !d.has(n.k));
 }
 const dismissed = () => { try { return new Set(JSON.parse(localStorage.getItem('mm_dismiss') || '[]')); } catch { return new Set(); } };
 /** Suggestions shown until done or dismissed (like getting-started tips). */
@@ -95,7 +96,8 @@ export function openNotifications(anchor, app) {
   const draw = () => {
     const sug = suggestions(), list = notifications();
     p.innerHTML = `<div class="notif-head"><b>Notifications</b><span>${list.length + sug.length ? `${list.length ? list.length + ' reminder' + (list.length > 1 ? 's' : '') : ''}${list.length && sug.length ? ' · ' : ''}${sug.length ? sug.length + ' suggestion' + (sug.length > 1 ? 's' : '') : ''}` : "You're all caught up"}</span></div>
-      ${list.map(n => `<div class="notif" style="--stripe:${n.bad ? 'var(--neg)' : 'var(--brand)'}"><span class="ni">${icon(n.i, 'icon-svg i14')}</span><div><b>${esc(n.t)}</b><p>${esc(n.d)}</p><a class="btn ghost small" href="${n.h}">Open →</a></div></div>`).join('')}
+      ${list.map(n => `<div class="notif" style="--stripe:${n.bad ? 'var(--neg)' : 'var(--brand)'}"><span class="ni">${icon(n.i, 'icon-svg i14')}</span><div><b>${esc(n.t)}</b><p>${esc(n.d)}</p><a class="btn ghost small" href="${n.h}">Open →</a></div>
+        <button class="icon-btn x" data-dis="${esc(n.k)}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></div>`).join('')}
       ${sug.length ? `<p class="micro" style="padding:.75rem 1rem .25rem">Suggestions</p>` : ''}
       ${sug.map(n => `<div class="notif" style="--stripe:${n.stripe}"><span class="ni">${n.e}</span><div><b>${esc(n.t)}</b><p>${esc(n.d)}</p>${n.snap ? `<button class="btn ghost small" data-snap>${esc(n.a)} →</button>` : `<a class="btn ghost small" href="${n.h}">${esc(n.a)} →</a>`}</div>
         <button class="icon-btn x" data-dis="${n.k}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></div>`).join('')}

@@ -756,3 +756,40 @@ svg .hit, svg .hit-bar, .donut .arc { cursor: default !important; } .donut .arc.
 .ins-row:first-of-type, .cls-strip + .ins-row { border-top: 0; } .ins-row b { font-weight: 500; }
 .hold-bar { height: 6px; border-radius: 99px; background: var(--soft); margin-top: .5rem; overflow: hidden; } .hold-bar span { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
 .chip-mini.amberc { background: #fef3dc; color: #92400e; border-color: transparent; text-transform: none; letter-spacing: 0; font-size: .6875rem; }
+.tgt-box .split span, .tgt-leg { transition: opacity .2s; } .donut-box.hl .split span:not(.on), .donut-box.hl .tgt-leg:not(.on) { opacity: .35; }
+/* FinBoom's Insights bars grow in (400ms ease) when the chart is drawn */
+#mi-chart .chart .bar-rect { animation: growy .4s ease both !important; }
+.fx-row { display: flex; gap: .75rem; align-items: flex-start; padding: .5rem 0; border-top: 1px solid var(--line); } .fx-row:first-child { border-top: 0; } .fx-c { width: 2.75rem; font-weight: 600; padding-top: .6rem; } .fx-row input { width: 100%; } .fx-row .xs { display: block; margin-top: .25rem; }
+.sip-help ol { margin: .625rem 0 0; padding-left: 1.125rem; font-size: .8125rem; line-height: 1.5; } .sip-help li { margin-bottom: .375rem; }
+.sip-help { background: color-mix(in srgb, var(--brand-weak) 70%, var(--card)); border-color: color-mix(in srgb, var(--brand) 25%, var(--line)); }
+.sip-month { display: flex; align-items: center; justify-content: center; gap: .5rem; margin: 1rem 0 .5rem; } .sip-stats p { margin: .25rem 0 0; font-weight: 600; }
+.sip-row { border-top: 1px solid var(--line); } .sip-row:first-child { border-top: 0; }
+.sip-main { display: flex; align-items: center; gap: .625rem; width: 100%; padding: .875rem 1rem .5rem; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.sip-main .chev { color: var(--muted); transform: rotate(-90deg); transition: transform .2s; flex: none; } .sip-row.open .sip-main .chev { transform: none; }
+.sip-more { padding: 0 1rem 1rem 2.75rem; }
+.sip-hist { display: flex; gap: .5rem; align-items: flex-end; margin-top: .5rem; } .sip-hist > div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: .25rem; }
+.sip-col { width: 100%; max-width: 1.5rem; height: 3rem; background: var(--soft); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden; } .sip-col i { display: block; width: 100%; }
+.btn.dashed { border-style: dashed; }
+.status.muted { background: var(--soft); color: var(--muted); }
+/* Accounts — FinBoom */
+.acc-grp { margin: 0 0 1rem; } .acc-grp .sec-body.acc-list { padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.acc-card { position: relative; display: flex; align-items: center; gap: .75rem; padding: .75rem .375rem .75rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); cursor: pointer; overflow: hidden; }
+.acc-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--c, #64748b); }
+.acc-card .acc-tile { width: 2.25rem; height: 2.25rem; border-radius: 6px; background: #f1f5f9; color: #334155; }
+:root[data-theme=dark] .acc-card .acc-tile { background: var(--soft); color: var(--ink); }
+.acc-card b.truncate { font-size: .875rem; font-weight: 600; } .acc-card > b { font-size: .875rem; font-weight: 600; } .acc-card .xs { font-size: .6875rem; display: block; margin-top: .125rem; }
+.acc-card .icon-btn { width: 2.75rem; height: 2.75rem; margin: -.25rem 0; flex: none; color: var(--muted); }
+.def-chip { display: inline-grid; place-items: center; padding: .125rem .375rem; border-radius: 4px; background: #f1f5f9; color: #334155; } .i10 { width: .625rem; height: .625rem; }
+.def-chip svg { fill: currentColor; }
+.loans-tog { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .75rem .25rem; margin-top: .5rem; border: 0; background: none; color: var(--muted); font-size: .6875rem; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.loans-tog b { font-size: .9375rem; letter-spacing: 0; font-weight: 500; } .loans-tog svg { transition: transform .2s; }
+.loans-list { display: flex; flex-direction: column; gap: 6px; }
+.hbtn.big { width: 2.75rem; height: 2.75rem; }
+.cat-sq { width: 2rem; height: 2rem; border-radius: 6px; background: var(--soft); color: var(--muted); display: grid; place-items: center; flex: none; }
+.bal-card { border-left: 4px solid var(--c, #64748b); }
+.grid-2-1 { display: grid; grid-template-columns: 2fr 1fr; gap: .75rem; }
+.tog-card { border: 1px solid var(--line); border-radius: 8px; padding: 0 .875rem; margin: .75rem 0; } .tog-card .switch { padding: .625rem 0; border-top: 1px solid var(--line); } .tog-card .switch:first-child { border-top: 0; }
+.tog-card b { display: flex; align-items: center; gap: .375rem; font-weight: 500; } .tog-card .hint { display: block; margin: .125rem 0 0; }
+.type-tiles { grid-template-columns: repeat(3, 1fr) !important; }
+.sheet-wrap.center .sheet:has(#acf) { max-width: 30rem; }
+.sheet-wrap.center #acf { text-align: left; } #acf .flabel { margin: 0 0 .375rem; } #acf .swatches, #acf .chips { justify-content: flex-start; }

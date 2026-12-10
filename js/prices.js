@@ -94,7 +94,9 @@ export function refreshAll({ force = false } = {}) {
     try {
       const rates = await fxRates();
       const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR'];
-      S.setSetting('fx_rates', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k]).map(k => [k, rates[k]]))));
+      const manual = S.settingJSON('fx_manual', {});   // rates the user typed in stay as they set them
+      S.setSetting('fx_rates', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k] || manual[k]).map(k => [k, manual[k] || rates[k]]))));
+      S.setSetting('fx_live', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k]).map(k => [k, rates[k]]))));
       S.setSetting('fx_at', new Date().toISOString());
     } catch { res.failed++; }
     const linked = C.activeAssets().filter(a => a.ticker && Number(a.units) > 0);

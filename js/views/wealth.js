@@ -3,7 +3,7 @@ import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ASSET_CLASSES, GEOGRAPHIES, DEFAULT_SETTINGS } from '../schema.js';
 import { icon } from '../icons.js';
-import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE, menu } from '../ui.js';
+import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE, menu, monthLabel } from '../ui.js';
 import { lucide } from '../caticons.js';
 import { renderAssets, openAssetForm, openAssetDetail, openAddPicker, renderAssetPage, assetsHeader } from './assets.js';
 import { renderLiabilities, openLoanForm, renderLoanPage } from './loans.js';
@@ -60,7 +60,7 @@ function insights(el) {
       <div><span class="label">Overall gain</span><p class="${inv.gain >= 0 ? 'pos' : 'neg'}">${gtxt(inv.value, inv.invested)}</p></div></div></section>
   <section class="card ins-card"><b class="ins-h">Monthly investments</b><p class="small muted" style="margin:.125rem 0 .75rem">${inr(sum12)} in the last 12 months${active ? `, about ${inr(sum12 / active)} in months you invested` : ''}</p>
     <div id="mi-chart">${barChart(monthly, { h: 170, color: '#6366f1', every: 2, thin: .4 })}</div>
-    <div class="row between" style="margin-top:.75rem"><span style="font-size:.9375rem">${esc(sel.label)}: ${inr(sel.value)}</span><a class="arrow-link small" href="#/money?type=All&category=Investment&from=${C.monthRange(selM)[0]}&to=${C.monthRange(selM)[1]}">See transactions ${icon('chevr', 'icon-svg i12')}</a></div>
+    <div class="row between" style="margin-top:.75rem"><span style="font-size:.9375rem" id="mi-sel">${esc(sel.label)}: ${inr(sel.value)}</span><a class="arrow-link small" id="mi-go" href="#/money?type=All&category=Investment&from=${C.monthRange(selM)[0]}&to=${C.monthRange(selM)[1]}">See transactions ${icon('chevr', 'icon-svg i12')}</a></div>
     <p class="small muted" style="margin:.75rem 0 0">From buys and Investment transactions. Sales are not subtracted.</p></section>
   <section class="card ins-card"><div class="row between"><b class="ins-h">By asset class</b><a class="small arrow-link" href="#/wealth?tab=allocation">See allocation</a></div>
     ${classes.length ? `<div class="cls-strip">${classes.map(([k, c]) => `<span style="flex:${c.v};background:${CLASS_COLORS[k] || '#999'}" data-tip="${esc(k)}: ${inr(c.v)} · ${pct(c.v / total)}"></span>`).join('')}</div>
@@ -72,7 +72,9 @@ function insights(el) {
   ${perf.length > 1 ? `<section class="card ins-card"><b class="ins-h">Best &amp; weakest performers</b>${[...perf.slice(0, 3), ...(perf.length > 3 ? perf.slice(-Math.min(3, perf.length - 3)).reverse() : [])].map(x => `<div class="ins-row" data-asset="${x.a.id}"><span class="grow truncate">${esc(x.a.name)}</span><b class="${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</b>${icon('chevr', 'icon-svg i14 muted')}</div>`).join('')}</section>` : ''}`;
   el.onclick = e => {
     const id = e.target.closest('[data-asset]')?.dataset.asset; if (id) return openAssetDetail(id);
-    const hb = e.target.closest('#mi-chart .hit-bar'); if (hb) { insUI.m = [...el.querySelectorAll('#mi-chart .hit-bar')].indexOf(hb); insights(el); }
+    const hb = e.target.closest('#mi-chart .hit-bar'); if (hb) {   // update the footer only, so the chart doesn't redraw
+      insUI.m = [...el.querySelectorAll('#mi-chart .hit-bar')].indexOf(hb); const mm = months[insUI.m], x = monthly[insUI.m];
+      el.querySelector('#mi-sel').textContent = `${x.label}: ${inr(x.value)}`; el.querySelector('#mi-go').href = `#/money?type=All&category=Investment&from=${C.monthRange(mm)[0]}&to=${C.monthRange(mm)[1]}`; }
   };
 }
 
@@ -101,8 +103,8 @@ function assetAlloc(el) {
   const tgtList = ASSET_CLASSES.filter(c => targets[c] > 0);
   el.innerHTML = `
   <section class="panel"><div class="row between" style="margin-bottom:1rem"><h3 class="row" style="gap:.5rem">Target allocation${S.setting('allocation_targets') === DEFAULT_SETTINGS.allocation_targets ? '<span class="chip-mini amberc">Default</span>' : ''}</h3><button class="link small row" style="gap:.375rem" data-edit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
-    <div class="split tall">${tgtList.map(c => `<span style="flex:${targets[c]};background:${CLASS_COLORS[c]}" data-tip="${esc(c)} target: ${targets[c]}% · ${inr(total * targets[c] / 100)}"></span>`).join('')}</div>
-    <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${tgtList.map(c => `<span class="row xs" style="gap:.375rem"><span class="sq" style="background:${CLASS_COLORS[c]}"></span><span class="muted">${esc(c)}</span><b>${targets[c]}%</b></span>`).join('')}</div>
+    <div class="donut-box tgt-box"><div class="split tall">${tgtList.map(c => `<span data-k="${esc(c)}" style="flex:${targets[c]};background:${CLASS_COLORS[c]}"></span>`).join('')}</div>
+    <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${tgtList.map(c => `<span class="row xs tgt-leg" data-k="${esc(c)}" style="gap:.375rem"><span class="sq" style="background:${CLASS_COLORS[c]}"></span><span class="muted">${esc(c)}</span><b>${targets[c]}%</b></span>`).join('')}</div></div>
     ${tSum !== 100 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>
   <section class="panel"><h3 style="margin-bottom:.75rem">Current allocation</h3>
     ${total ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} categor${off.length > 1 ? 'ies are' : 'y is'} off by over ${pct(thr)}.` : 'Balanced. Every category is within ' + pct(thr) + ' of its target.'}</span></div>` : '<p class="muted small">Add assets to see your allocation.</p>'}
@@ -152,54 +154,107 @@ function geography(el, mode = 'All assets') {
   <section class="card"><h2>By region</h2>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v], i) => `<div class="kv"><span>${esc(k)}</span><span><b>${pct(v / total, 1)}</b> ${inr(v)}</span></div>${bar(v / total, PALETTE[i % PALETTE.length], `${k}: ${inr(v)} · ${pct(v / total, 1)}`)}`).join('') || '<p class="muted">No holdings.</p>'}
     ${glob ? `<p class="hint">${glob} holding${glob > 1 ? 's are' : ' is'} tagged Global. Set a country on the holding to break ${glob > 1 ? 'them' : 'it'} out.</p>` : ''}</section>
   <section class="card"><h2>Currency exposure</h2><p class="muted small">What your holdings are denominated in. Separate from region: an INR fund can hold US stocks.</p>
-    ${Object.entries(cur).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span><b>${pct(v / total, 1)}</b> ${inr(v)}</span></div>${bar(v / total, '#3b6fe0', `${k}: ${inr(v)}`)}`).join('')}
-    <button class="link small" data-fx>Set exchange rates →</button></section>`;
+    ${Object.entries(cur).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv"><span>${esc(k)}${k !== 'INR' ? ` <span class="xs muted">1 ${esc(k)} = ₹${C.fxRate(k).toLocaleString('en-IN', { maximumFractionDigits: 2 })}${S.settingJSON('fx_manual', {})[k] ? ' (your rate)' : ''}</span>` : ''}</span><span><b>${pct(v / total, 1)}</b> ${inr(v)}</span></div>${bar(v / total, '#3b6fe0', `${k}: ${inr(v)}`)}`).join('')}
+    <div class="row between" style="margin-top:.75rem"><span class="xs muted">${fxAgo() ? `Rates update automatically · ${fxAgo()}` : 'Rates update automatically when online'}</span><button class="link small" data-fx>View / edit rates →</button></div></section>`;
   el.onclick = e => {
     if (e.target.dataset.m) geography(el, e.target.dataset.m);
-    if (e.target.hasAttribute('data-fx')) fxSheet();
+    if (e.target.hasAttribute('data-fx')) fxSheet(Object.keys(cur));
   };
 }
 
-function fxSheet() {
-  const rates = S.settingJSON('fx_rates', {});
-  const curs = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'];
-  const def = C.FX;
-  sheet('Exchange rates (₹ per unit)', `<form class="form" id="fx">${curs.map(c => `<label>${c}<input name="${c}" type="number" step="any" value="${rates[c] || def[c]}"></label>`).join('')}
-    <p class="hint">Used to convert holdings in other currencies to ₹. Update them when you like.</p><button class="btn full">Save</button></form>`, { onMount(el, close) {
-    el.querySelector('#fx').onsubmit = e => { e.preventDefault(); const d = formData(e.target); const out = {}; curs.forEach(c => out[c] = Number(d[c]) || def[c]); S.setSetting('fx_rates', JSON.stringify(out)); close(); toast('Rates saved'); };
+function fxAgo() { const at = S.setting('fx_at'); if (!at) return null; const m = Math.round((Date.now() - new Date(at)) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; }
+function fxSheet(curList) {
+  const rates = S.settingJSON('fx_rates', {}), live = S.settingJSON('fx_live', {}), manual = S.settingJSON('fx_manual', {});
+  const curs = [...new Set([...(curList || []), 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'])].filter(c => c !== 'INR');
+  const def = C.FX, ago = fxAgo();
+  sheet('Exchange rates', `<p class="small muted" style="margin-top:0">₹ for 1 unit of each currency. ${ago ? `Live rates update automatically every few hours · last updated <b>${ago}</b>.` : 'Live rates load automatically when you are online.'} Type a rate to use your own; it then stays fixed until you reset it.</p>
+    <button class="btn ghost small" data-fxr>${lucide('refresh-cw', 'icon-svg i14')} Refresh live rates now</button>
+    <form class="form" id="fx" style="margin-top:.75rem">${curs.map(c => `<div class="fx-row"><span class="fx-c">${c}</span><div class="grow"><input name="${c}" type="number" step="any" value="${rates[c] || def[c] || ''}" aria-label="${c} rate">
+      <span class="xs ${manual[c] ? 'amber' : 'muted'}">${manual[c] ? `Your rate · live ${live[c] ? '₹' + live[c] : 'n/a'} <button type="button" class="link xs" data-reset="${c}">Use live</button>` : live[c] ? 'Live rate' : 'Default rate'}</span></div></div>`).join('')}
+    <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
+    const f = el.querySelector('#fx');
+    f.onsubmit = e => { e.preventDefault(); const d = formData(f), out = { ...rates }, man = { ...manual };
+      curs.forEach(c => { const v = Number(d[c]); if (!v) return; const base = live[c] || def[c]; if (Math.abs(v - base) > 1e-6 && Math.abs(v - (rates[c] || base)) > 1e-6 || (manual[c] && Math.abs(v - base) > 1e-6)) man[c] = v; else delete man[c]; out[c] = v; });
+      S.setSetting('fx_rates', JSON.stringify(out)); S.setSetting('fx_manual', JSON.stringify(man)); close(); toast('Rates saved'); };
+    el.addEventListener('click', async e => {
+      const r = e.target.closest('[data-reset]')?.dataset.reset;
+      if (r) { const man = { ...manual }; delete man[r]; S.setSetting('fx_manual', JSON.stringify(man)); if (live[r]) S.setSetting('fx_rates', JSON.stringify({ ...rates, [r]: live[r] })); close(); toast(`${r} uses the live rate again`); return; }
+      if (e.target.closest('[data-fxr]')) { e.target.closest('[data-fxr]').textContent = 'Refreshing…'; const PX = await import('../prices.js'); await PX.refreshAll({ force: true }); close(); toast(S.setting('fx_at') ? 'Live rates updated' : 'Could not reach the rates service'); }
+    });
   } });
 }
 
+const sipUI = { m: null, open: new Set(), help: localStorage.getItem('mm_sip_help') !== '0' };
+/** How much went into one plan line in a month: Investment transactions mentioning it, plus buys recorded on its linked holding. */
+function sipInvested(p, m) {
+  const [from, to] = C.monthRange(m), name = String(p.instrument || '').toLowerCase().trim();
+  let v = 0;
+  for (const t of C.txInRange(from, to)) if (t.type === 'Expense' && C.categoryOf(t) === 'Investment' && ((name && (t.description || '').toLowerCase().includes(name)) || (p.asset_id && (t.tags || '').includes(`asset:${p.asset_id}`)))) v += Number(t.amount) || 0;
+  if (p.asset_id) for (const tr of S.all('Trades')) if (tr.asset_id === p.asset_id && tr.kind === 'buy' && !tr.tx_id && tr.note !== 'Opening position' && tr.date >= from && tr.date <= to) v += Number(tr.amount) || 0;
+  return v;
+}
 function sip(el) {
   const budget = Number(S.setting('sip_budget')) || 0;
   const plan = S.all('SipPlan');
-  const m = C.ym(), [from, to] = C.monthRange(m);
-  const txs = C.txInRange(from, to).filter(t => t.type === 'Expense' && C.categoryOf(t) === 'Investment');
-  const done = name => txs.filter(t => (t.description || '').toLowerCase().includes(name.toLowerCase())).reduce((s, t) => s + Number(t.amount), 0);
-  const totalPct = plan.reduce((s, p) => s + (Number(p.percent) || 0), 0);
+  const m = sipUI.m || C.ym(), cur = m === C.ym();
+  const totalPct = plan.reduce((s2, p) => s2 + (Number(p.percent) || 0), 0);
+  const rows = plan.map(p => { const planned = budget * (Number(p.percent) || 0) / 100, did = sipInvested(p, m);
+    const hist = Array.from({ length: 6 }, (_, i) => C.addMonths(m, i - 5)).map(mm => ({ mm, v: sipInvested(p, mm) }));
+    let streak = 0; for (let i = hist.length - (cur ? 2 : 1); i >= 0 && planned; i--) { if (hist[i].v >= planned * 0.95) streak++; else break; }
+    const status = !planned ? 'none' : did >= planned * 0.95 ? 'done' : did > 0 ? 'part' : cur && Number(p.sip_day) && Number(C.today().slice(8)) < Number(p.sip_day) ? 'due' : 'pending';
+    return { p, planned, did, hist, streak, status, asset: p.asset_id ? S.get('Assets', p.asset_id) : null }; });
+  const inv = rows.reduce((s2, r) => s2 + r.did, 0), plannedT = rows.reduce((s2, r) => s2 + r.planned, 0);
+  const ST = { done: ['Done', 'ok'], part: ['Partly', 'warn'], pending: [cur ? 'Pending' : 'Missed', 'bad'], due: [`Due on ${0}`, 'muted'], none: ['No amount', 'muted'] };
   el.innerHTML = `
-  <section class="card"><div class="row between"><div><h2>Monthly investment plan</h2><p class="muted small">Track how much you invest each month in each instrument</p></div></div>
-    <div class="row between"><div><p class="eyebrow">Monthly budget</p><p class="mid">${inr(budget, { full: true })}</p></div><button class="btn small ghost" data-budget>${budget ? 'Change' : 'Set budget'}</button></div>
-    ${totalPct && totalPct !== 100 ? `<p class="neg small">Split adds up to ${totalPct}% — make it 100%.</p>` : ''}</section>
-  ${plan.length ? `<section class="card flush"><ul class="list">${plan.map(p => { const planned = budget * (Number(p.percent) || 0) / 100, did = done(p.instrument);
-    return `<li data-sip="${p.id}"><div class="grow"><b>${esc(p.instrument)}</b><span class="muted small">${p.percent}% · plan ${inr(planned)} · invested ${inr(did)} this month</span>${bar(planned ? did / planned : 0, did >= planned ? 'var(--pos)' : 'var(--brand)')}</div>
-      <span class="status ${did >= planned && planned ? 'ok' : did ? 'warn' : 'bad'}">${did >= planned && planned ? 'Done' : did ? 'Partly' : 'Pending'}</span></li>`; }).join('')}</ul></section>`
-    : `<section class="card center"><p class="big-icon">💰</p><b>No monthly SIP plan yet</b><p class="muted">Enter a total monthly amount, then add each instrument as a percentage — e.g. Nifty 50 at 50%.</p></section>`}
-  <button class="btn full" data-add>+ Add instrument</button>
-  <p class="hint">"Invested this month" matches Investment transactions whose description contains the instrument name.</p>`;
+  ${sipUI.help ? `<section class="card sip-help"><div class="row between"><b>How the SIP plan works</b><button class="icon-btn" data-hidehelp aria-label="Hide">${icon('x', 'icon-svg i14')}</button></div>
+    <ol><li><b>Set a monthly budget</b>: the total you want to invest every month (for example ₹45,000).</li>
+      <li><b>Add each instrument with a share</b>: Nifty 50 fund 50%, Flexi cap 30%, Nasdaq FoF 20%. Finora works out the rupee amount for each.</li>
+      <li><b>Each month it ticks them off</b>: Investment entries whose description mentions the instrument, or buys recorded on the linked holding, count towards it.</li></ol></section>` : ''}
+  <section class="card"><div class="row between"><div><b style="font-size:1rem">Monthly investment plan</b><p class="small muted" style="margin:.125rem 0 0">Track how much you invest each month in each instrument</p></div>${sipUI.help ? '' : `<button class="icon-btn" data-showhelp aria-label="How it works">${lucide('info', 'icon-svg i16')}</button>`}</div>
+    <div class="row between" style="margin-top:1rem"><div><span class="label">Monthly budget</span><p class="mid" style="margin:.25rem 0 0">${budget ? inr(budget, { full: true }) : 'Not set'}</p></div><button class="btn small ghost" data-budget>${budget ? 'Change' : 'Set budget'}</button></div>
+    ${budget && plan.length ? `<div class="sip-month"><button class="icon-btn" data-sm="-1" aria-label="Previous month">${icon('chevr', 'icon-svg i14 flip')}</button><b>${monthLabel(m)}</b><button class="icon-btn" data-sm="1" ${cur ? 'disabled' : ''} aria-label="Next month">${icon('chevr', 'icon-svg i14')}</button></div>
+      <div class="grid3 sip-stats"><div><span class="label">Planned</span><p>${inr(plannedT)}</p></div><div><span class="label">Invested</span><p class="${inv >= plannedT ? 'pos' : ''}">${inr(inv)}</p></div><div><span class="label">${inv >= plannedT ? 'Extra' : 'Left'}</span><p>${inr(Math.abs(plannedT - inv))}</p></div></div>
+      <div class="bar" style="height:8px;margin-top:.625rem"><span style="width:${plannedT ? Math.min(1, inv / plannedT) * 100 : 0}%;background:${inv >= plannedT ? 'var(--pos)' : 'var(--brand)'}"></span></div>
+      <p class="xs muted" style="margin:.375rem 0 0">${rows.filter(r => r.status === 'done').length} of ${rows.length} instruments done ${cur ? 'this month' : 'in ' + monthLabel(m)}</p>` : ''}
+    ${totalPct && totalPct !== 100 ? `<p class="small ${totalPct > 100 ? 'neg' : 'amber'}" style="margin:.75rem 0 0">${totalPct > 100 ? `Shares add up to ${totalPct}%, which is more than your budget.` : `${100 - totalPct}% of the budget (${inr(budget * (100 - totalPct) / 100)}) isn't assigned to any instrument yet.`}</p>` : ''}</section>
+  ${plan.length ? `<section class="card p0">${rows.map(r => { const op = sipUI.open.has(r.p.id), [stl, stc] = r.status === 'due' ? [`Due on ${r.p.sip_day}${['th', 'st', 'nd', 'rd'][(r.p.sip_day % 10 > 3 || [11, 12, 13].includes(+r.p.sip_day)) ? 0 : r.p.sip_day % 10]}`, 'muted'] : ST[r.status];
+    return `<div class="sip-row ${op ? 'open' : ''}"><button class="sip-main" data-sipo="${r.p.id}">${icon('chev', 'icon-svg i14 chev')}<div class="grow" style="min-width:0;text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(r.p.instrument)}</b>
+        <span class="xs muted">${r.p.percent}% · plan ${inr(r.planned)} · invested ${inr(r.did)}</span></div><span class="status ${stc}">${stl}</span></button>
+      <div class="bar" style="margin:0 1rem .75rem 2.75rem"><span style="width:${r.planned ? Math.min(1, r.did / r.planned) * 100 : 0}%;background:${r.status === 'done' ? 'var(--pos)' : 'var(--brand)'}"></span></div>
+      ${op ? `<div class="sip-more"><p class="micro">Last 6 months</p><div class="sip-hist">${r.hist.map(h => `<div title="${monthLabel(h.mm)}: ${inr(h.v)}"><span class="sip-col"><i style="height:${r.planned ? Math.min(1, h.v / r.planned) * 100 : 0}%;background:${h.v >= r.planned * 0.95 ? 'var(--pos)' : h.v ? '#d4a20b' : 'transparent'}"></i></span><span class="xs muted">${new Date(h.mm + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' })}</span></div>`).join('')}</div>
+        <div class="det-grid" style="margin-top:.75rem"><div><span class="micro">On-track streak</span><p>${r.streak} month${r.streak === 1 ? '' : 's'}</p></div><div><span class="micro">Per year</span><p>${inr(r.planned * 12)}</p></div>
+          <div><span class="micro">Invested · 6 months</span><p>${inr(r.hist.reduce((x, h) => x + h.v, 0))}</p></div><div><span class="micro">SIP date</span><p>${r.p.sip_day ? `Every month on the ${r.p.sip_day}` : 'Not set'}</p></div>
+          <div><span class="micro">Linked holding</span><p>${r.asset ? `<a href="#/wealth/asset/${r.asset.id}">${esc(r.asset.name)}</a>` : 'None (matched by name)'}</p></div>${r.asset ? `<div><span class="micro">Holding value</span><p>${inr(C.assetValue(r.asset))}</p></div>` : ''}</div>
+        ${r.p.notes ? `<p class="small muted">${esc(r.p.notes)}</p>` : ''}
+        <div class="row gap wrap" style="margin-top:.75rem">${cur && r.did < r.planned ? `<button class="btn small" data-sippay="${r.p.id}">Record this month's ${inr(r.planned - r.did)}</button>` : ''}<button class="btn ghost small" data-sipedit="${r.p.id}">${icon('pencil', 'icon-svg i12')} Edit</button></div></div>` : ''}</div>`; }).join('')}</section>`
+    : `<section class="card center"><p class="big-icon">💰</p><b>No monthly SIP plan yet</b><p class="muted">Track your monthly investments across mutual funds, stocks, and other instruments.</p><p class="xs muted">Add your SIPs to see where your money goes each month.</p></section>`}
+  <button class="btn ghost full dashed" data-add>${icon('plus', 'icon-svg i14')} Add instrument</button>`;
   el.onclick = e => {
-    if (e.target.closest('[data-budget]')) sheet('Monthly SIP budget', `<form class="form" id="sb"><label>Amount per month<input name="b" type="number" step="any" value="${budget || ''}"></label><button class="btn full">Save</button></form>`,
-      { onMount(m, close) { m.querySelector('#sb').onsubmit = ev => { ev.preventDefault(); S.setSetting('sip_budget', Number(ev.target.b.value) || 0); close(); }; } });
-    const id = e.target.closest('[data-sip]')?.dataset.sip;
-    if (id || e.target.closest('[data-add]')) {
-      const p = id ? S.get('SipPlan', id) : { instrument: '', percent: '', asset_id: '' };
-      sheet(id ? 'Edit instrument' : 'Add instrument', `<form class="form" id="sp"><label>Instrument<input name="instrument" value="${esc(p.instrument)}" required list="sp-list"></label>
-        <datalist id="sp-list">${C.activeAssets().map(a => `<option value="${esc(a.name)}">`).join('')}</datalist>
-        <label>% of monthly budget<input name="percent" type="number" step="any" value="${esc(p.percent)}" required></label>
-        <div class="row gap">${id ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : ''}<button class="btn grow">Save</button></div></form>`, { onMount(m, close) {
-        m.querySelector('#sp').onsubmit = ev => { ev.preventDefault(); const d = formData(ev.target); d.percent = Number(d.percent);
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.hasAttribute('data-hidehelp')) { sipUI.help = false; localStorage.setItem('mm_sip_help', '0'); return sip(el); }
+    if (t.hasAttribute('data-showhelp')) { sipUI.help = true; localStorage.setItem('mm_sip_help', '1'); return sip(el); }
+    if (t.dataset.sm) { sipUI.m = C.addMonths(m, Number(t.dataset.sm)); return sip(el); }
+    if (t.dataset.sipo) { sipUI.open.has(t.dataset.sipo) ? sipUI.open.delete(t.dataset.sipo) : sipUI.open.add(t.dataset.sipo); return sip(el); }
+    if (t.dataset.sippay) { const r = rows.find(x => x.p.id === t.dataset.sippay); return import('./txform.js').then(x => x.openTxForm(null, { type: 'Expense', category: 'Investment', description: `SIP · ${r.p.instrument}`, amount: Math.round(r.planned - r.did), tags: r.p.asset_id ? `asset:${r.p.asset_id}` : '' })); }
+    if (t.hasAttribute('data-budget')) return sheet('Monthly SIP budget', `<form class="form" id="sb"><label>Amount you want to invest every month<input name="b" type="number" step="any" value="${budget || ''}" placeholder="e.g. 45000"></label><p class="hint">Each instrument gets its share of this as a percentage.</p><div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Save</button></div></form>`,
+      { center: true, onMount(mm, close) { mm.querySelector('#sb').onsubmit = ev => { ev.preventDefault(); S.setSetting('sip_budget', Number(ev.target.b.value) || 0); close(); }; } });
+    const id = t.dataset.sipedit;
+    if (id || t.hasAttribute('data-add')) {
+      const p = id ? S.get('SipPlan', id) : { instrument: '', percent: '', asset_id: '', sip_day: '', notes: '' };
+      const holds = C.activeAssets().filter(a => a.asset_type !== 'Loan Given');
+      sheet(id ? 'Edit instrument' : 'Add instrument', `<form class="form" id="sp">
+        <label>Linked holding (optional)<select name="asset_id">${options(holds.map(a => [a.id, a.name]), p.asset_id, { blank: 'None — I’ll type a name' })}</select></label>
+        <label>Instrument name<input name="instrument" value="${esc(p.instrument)}" required placeholder="e.g. UTI Nifty 50 Index Fund"></label>
+        <div class="grid2"><label>Share of budget (%)<input name="percent" type="number" step="any" value="${esc(p.percent)}" required></label><label>SIP date (day)<input name="sip_day" type="number" min="1" max="31" value="${esc(p.sip_day)}" placeholder="e.g. 5"></label></div>
+        <p class="hint" id="sp-amt"></p><label>Notes<input name="notes" value="${esc(p.notes)}" placeholder="Optional"></label>
+        <div class="row gap" style="margin-top:.75rem">${id ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">Save</button></div></form>`, { onMount(mm, close) {
+        const f = mm.querySelector('#sp'), used = totalPct - (Number(p.percent) || 0);
+        const upd = () => { const pc = Number(f.percent.value) || 0; mm.querySelector('#sp-amt').textContent = budget ? `${inr(budget * pc / 100, { full: true })} a month · ${Math.max(0, 100 - used - pc)}% of the budget left after this` : 'Set a monthly budget to see the rupee amount.'; };
+        f.oninput = upd; upd();
+        f.asset_id.onchange = () => { const a = S.get('Assets', f.asset_id.value); if (a && !f.instrument.value) f.instrument.value = a.name; };
+        f.onsubmit = ev => { ev.preventDefault(); const d = formData(f); d.percent = Number(d.percent); d.sip_day = d.sip_day ? Number(d.sip_day) : '';
           if (id) S.update('SipPlan', id, d); else S.add('SipPlan', d); close(); };
-        m.querySelector('#del')?.addEventListener('click', () => { S.remove('SipPlan', id); close(); });
+        mm.querySelector('#del')?.addEventListener('click', async () => { if (await confirmBox(`Remove ${p.instrument} from the plan?`, 'Remove')) { S.remove('SipPlan', id); close(); } });
       } });
     }
   };
