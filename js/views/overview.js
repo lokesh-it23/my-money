@@ -52,6 +52,8 @@ export function render(root) {
   const last = [...snaps].reverse().find(s => s.date < C.today()) || null;
   const change = last ? w.netWorth - last.net_worth : null;
   const series = [...snaps.map(s => s.net_worth), ...(snaps.at(-1)?.date === C.today() ? [] : [w.netWorth])];
+  const dlabel = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' });
+  const slabels = [...snaps.map(s => dlabel(s.date)), ...(snaps.at(-1)?.date === C.today() ? [] : ['Today'])];
   const m = C.ym();
   const t = C.totals(C.txInRange(...C.monthRange(m)));
   const budgets = S.all('Budgets').filter(b => b.month === m);
@@ -78,7 +80,7 @@ export function render(root) {
     <p class="big">${inr(w.netWorth)}</p>
     ${change !== null ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">vs last snapshot</span></div>`
       : '<div class="nw-change"><span class="xs muted">Take a snapshot to track change over time</span></div>'}
-    ${series.length > 1 ? sparkline(series) : ''}
+    ${series.length > 1 ? sparkline(series, 300, 60, 'var(--brand)', slabels) : ''}
     ${series.length > 1 ? `<div class="date-row"><span>${snaps[0] ? new Date(snaps[0].date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</span><span>${snapDate}</span></div>` : ''}
     <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=snapshots">View history →</a></div>
   </section>

@@ -10,6 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml"><link rel="alternate icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Finora">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -17,7 +18,7 @@
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("mm_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
 </head>
 <body>
-  <div id="app"><p class="center muted" style="padding:40vh 0">Loading…</p></div>
+  <div id="app"><div class="splash"><div class="splash-logo"><svg width="76" height="76" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34845a"/><stop offset="1" stop-color="#22593b"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#fg)"/><path d="M21 17H44M21 26.5H44M27 17c7 0 11 3.8 11 9.5S34 36 27 36h-6l18 15" transform="translate(6 2) scale(1.1)" fill="none" stroke="#fff" stroke-opacity=".15" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="18" y="15" width="8.5" height="34" rx="4.25" fill="#fff"/><rect x="18" y="15" width="29" height="8.5" rx="4.25" fill="#fff"/><rect x="18" y="29.5" width="19" height="8.5" rx="4.25" fill="#fff"/><circle cx="45" cy="44" r="6.5" fill="#e9b949"/><circle cx="45" cy="44" r="4.3" fill="none" stroke="#c9952a" stroke-width="1"/></svg></div><b>Finora</b></div></div>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

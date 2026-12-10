@@ -49,7 +49,7 @@ export async function refresh() {
     saveCache();
     status.state = 'synced'; status.error = null; status.lastSync = new Date();
   } catch (e) {
-    status.state = navigator.onLine ? 'error' : 'offline'; status.error = e.message;
+    status.state = e.auth ? 'auth' : navigator.onLine ? 'error' : 'offline'; status.error = e.message;
   }
   emit();
 }
@@ -121,7 +121,7 @@ export function flush() {
         q = readQueue().slice(1); writeQueue(q);
         status.state = q.length ? 'saving' : 'synced'; status.error = null; status.lastSync = new Date();
       } catch (e) {
-        status.state = navigator.onLine ? 'error' : 'offline'; status.error = e.message;
+        status.state = e.auth ? 'auth' : navigator.onLine ? 'error' : 'offline'; status.error = e.message;
         break;
       }
     }

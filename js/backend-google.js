@@ -7,9 +7,7 @@ const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const TOKEN_KEY = 'mm_token';
 const SHEET_KEY = 'mm_sheet_id';
 
-let tokenClient = null;
 let token = null;            // { access_token, expires_at }
-let pending = null;          // promise of an in-flight token request
 let sheetId = localStorage.getItem(SHEET_KEY);
 let tabIds = {};             // tab title → numeric sheetId (for row deletes)
 let headers = {};            // tab title → column names exactly as they are in the sheet
@@ -18,68 +16,74 @@ let user = JSON.parse(localStorage.getItem('mm_user') || 'null');
 export const name = 'google';
 export const isConfigured = () => !!GOOGLE_CLIENT_ID;
 
-function loadGis() {
-  if (window.google?.accounts?.oauth2) return Promise.resolve();
-  return new Promise((res, rej) => {
-    const s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client';
-    s.onload = res; s.onerror = () => rej(new Error('Could not load Google sign-in. Check your connection.'));
-    document.head.appendChild(s);
-  });
-}
-
+// Sign-in uses Google's redirect flow: the app page itself goes to Google and comes straight back,
+// so an installed app never opens a separate Chrome window. Tokens last about an hour and are kept on this device.
+const redirectUri = () => location.origin + location.pathname;
 function savedToken() {
   try {
-    const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
+    const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
     if (t && t.expires_at > Date.now() + 60_000) return t;
   } catch {}
   return null;
 }
 
-/** Ask Google for an access token. interactive=true shows the account chooser. */
-export async function signIn(interactive = true) {
-  await loadGis();
-  if (!tokenClient) {
-    tokenClient = google.accounts.oauth2.initTokenClient({ client_id: GOOGLE_CLIENT_ID, scope: SCOPES, callback: () => {} });
-  }
-  if (pending) return pending;
-  pending = new Promise((resolve, reject) => {
-    tokenClient.callback = (resp) => {
-      pending = null;
-      if (resp.error) return reject(new Error(resp.error_description || resp.error));
-      token = { access_token: resp.access_token, expires_at: Date.now() + resp.expires_in * 1000 };
-      sessionStorage.setItem(TOKEN_KEY, JSON.stringify(token));
-      resolve(token);
-    };
-    tokenClient.error_callback = (err) => { pending = null; reject(new Error(err.message || err.type || 'Sign-in was cancelled')); };
-    tokenClient.requestAccessToken({ prompt: interactive && !user ? 'select_account' : '', login_hint: user?.email });
-  });
-  await pending;
-  if (!user) {
-    user = await api('https://www.googleapis.com/oauth2/v3/userinfo');
-    localStorage.setItem('mm_user', JSON.stringify({ email: user.email, name: user.name, picture: user.picture }));
-  }
+/** Go to Google to get a token. silent=true skips the account chooser and comes back at once if allowed. */
+export function signIn(interactive = true, { silent = false } = {}) {
+  const state = Math.random().toString(36).slice(2);
+  sessionStorage.setItem('mm_oauth_state', state);
+  sessionStorage.setItem('mm_oauth_return', location.hash || '#/');
+  const p = new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, redirect_uri: redirectUri(), response_type: 'token', scope: SCOPES,
+    include_granted_scopes: 'true', state });
+  if (user?.email) p.set('login_hint', user.email);
+  if (silent) p.set('prompt', 'none'); else if (interactive && !user) p.set('prompt', 'select_account');
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
+  return new Promise(() => {});      // the page navigates away
+}
+
+/** Call once at start-up: picks up the token when Google sends the user back. */
+export function handleRedirect() {
+  const h = location.hash;
+  if (!/(^|[#&])(access_token|error)=/.test(h)) return null;
+  const p = new URLSearchParams(h.slice(1));
+  const expected = sessionStorage.getItem('mm_oauth_state');
+  const back = sessionStorage.getItem('mm_oauth_return') || '#/';
+  sessionStorage.removeItem('mm_oauth_state');
+  history.replaceState(null, '', location.pathname + back);
+  if (!expected || p.get('state') !== expected) return { error: 'Sign-in could not be verified. Please try again.' };
+  if (p.get('error')) return { error: p.get('error'), needsPrompt: ['interaction_required', 'login_required', 'consent_required', 'account_selection_required'].includes(p.get('error')) };
+  token = { access_token: p.get('access_token'), expires_at: Date.now() + Number(p.get('expires_in') || 3600) * 1000 };
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+  return { ok: true };
+}
+
+/** After a fresh token: make sure we know who is signed in. */
+export async function loadUser() {
+  if (user) return user;
+  const u = await api('https://www.googleapis.com/oauth2/v3/userinfo');
+  user = { email: u.email, name: u.name, picture: u.picture };
+  localStorage.setItem('mm_user', JSON.stringify(user));
   return user;
 }
 
 export function currentUser() { return user; }
-export function hasValidToken() { token = token || savedToken(); return !!token; }
+export function hasValidToken() { token = savedToken(); return !!token; }
 
 export function signOut() {
-  if (token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(token.access_token, () => {});
+  if (token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.access_token), { method: 'POST' }).catch(() => {});
   token = null; user = null; sheetId = null;
-  sessionStorage.removeItem(TOKEN_KEY);
-  ['mm_user', SHEET_KEY].forEach(k => localStorage.removeItem(k));
+  [TOKEN_KEY, 'mm_user', SHEET_KEY].forEach(k => localStorage.removeItem(k));
 }
 
-async function api(url, opts = {}, retry = true) {
-  token = token || savedToken();
-  if (!token) await signIn(false);
+class AuthError extends Error { constructor() { super('Tap Sync to reconnect to Google'); this.auth = true; } }
+
+async function api(url, opts = {}) {
+  token = savedToken();
+  if (!token) throw new AuthError();
   const res = await fetch(url, {
     ...opts,
     headers: { Authorization: `Bearer ${token.access_token}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...opts.headers },
   });
-  if (res.status === 401 && retry) { token = null; sessionStorage.removeItem(TOKEN_KEY); await signIn(false); return api(url, opts, false); }
+  if (res.status === 401) { token = null; localStorage.removeItem(TOKEN_KEY); throw new AuthError(); }
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).error.message; } catch {}
@@ -213,8 +217,8 @@ export async function remove(tab, key) {
 
 /** Download the whole sheet as an Excel file (every tab), for the analysis website. */
 export async function exportXlsx() {
-  token = token || savedToken();
-  if (!token) await signIn(false);
+  token = savedToken();
+  if (!token) throw new AuthError();
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const res = await fetch(`${DRIVE}/${sheetId}/export?mimeType=${encodeURIComponent(mime)}`, { headers: { Authorization: `Bearer ${token.access_token}` } });
   if (!res.ok) throw new Error('Export failed: ' + res.status);

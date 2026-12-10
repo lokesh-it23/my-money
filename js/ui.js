@@ -67,14 +67,15 @@ export function confirmBox(message, okLabel = 'Delete') {
   });
 }
 
-export function sparkline(values, w = 300, h = 60, color = 'var(--brand)') {
+export function sparkline(values, w = 300, h = 60, color = 'var(--brand)', labels = null) {
   if (values.length < 2) return `<svg viewBox="0 0 ${w} ${h}" class="spark"></svg>`;
   const min = Math.min(...values), max = Math.max(...values), r = max - min || 1;
   const pts = values.map((v, i) => [i / (values.length - 1) * w, h - 4 - (v - min) / r * (h - 8)]);
   const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="spark" aria-hidden="true">
     <path d="${d}L${w},${h}L0,${h}Z" fill="${color}" opacity=".08"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    <circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="3" fill="${color}"/></svg>`;
+    <circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="3" fill="${color}"/>
+    ${labels ? hits(pts, w, h, i => `${labels[i]}: ${inr(values[i])}`) : ''}</svg>`;
 }
 
 export const bar = (frac, color = 'var(--brand)') =>
@@ -110,7 +111,8 @@ export function lineChart(points, { h = 170, color = 'var(--brand)', fmt = v => 
     ${ticks.map(t => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pad.l - 6}" y="${y(t) + 4}" text-anchor="end" class="axis">${esc(fmt(t))}</text>`).join('')}
     <path d="${d}L${x(points.length - 1)},${h - pad.b}L${x(0)},${h - pad.b}Z" fill="${color}" opacity=".08"/>
     <path d="${d}" fill="none" stroke="${color}" stroke-width="2"/>
-    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.value)}" r="2.5" fill="${color}"><title>${esc(p.label)}: ${esc(fmt(p.value))}</title></circle>`).join('')}
+    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.value)}" r="2.5" fill="${color}"/>`).join('')}
+    ${hits(points.map((p, i) => [x(i), y(p.value)]), w, h, i => `${points[i].label}: ${fmt(points[i].value)}`, pad)}
     ${points.map((p, i) => i % step === 0 || i === points.length - 1 ? `<text x="${x(i)}" y="${h - 6}" text-anchor="middle" class="axis">${esc(p.label)}</text>` : '').join('')}
   </svg>`;
 }
@@ -123,7 +125,8 @@ export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr
   const y = v => pad.t + (1 - v / max) * (h - pad.t - pad.b);
   return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Bar chart">
     ${[0, 0.5, 1].map(f => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/><text x="${pad.l - 6}" y="${y(max * f) + 4}" text-anchor="end" class="axis">${esc(fmt(max * f))}</text>`).join('')}
-    ${bars.map((b, i) => `<rect x="${pad.l + i * bw + bw * 0.18}" y="${y(b.value)}" width="${bw * 0.64}" height="${Math.max(0, h - pad.b - y(b.value))}" rx="3" fill="${b.color || color}"><title>${esc(b.label)}: ${esc(fmt(b.value))}</title></rect>
+    ${bars.map((b, i) => `<rect class="hit-bar" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${h - pad.t - pad.b}" fill="transparent" data-tip="${esc(b.label)}: ${esc(fmt(b.value))}" data-dot="${pad.l + i * bw + bw / 2},${y(b.value)}"/>
+      <rect class="bar-rect" x="${pad.l + i * bw + bw * 0.18}" y="${y(b.value)}" width="${bw * 0.64}" height="${Math.max(0, h - pad.b - y(b.value))}" rx="3" fill="${b.color || color}" pointer-events="none"/>
       <text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>`).join('')}
   </svg>`;
 }
@@ -147,3 +150,65 @@ export const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Esta
   'Crypto': '#8e44ad', 'Alternatives': '#c2185b', 'Other': '#95a5a6' };
 export const PALETTE = ['#0f766e', '#3b6fe0', '#e2672a', '#d4a20b', '#8e44ad', '#c2185b', '#0f9d8a', '#57606a', '#95a5a6', '#a16207'];
 export const tabs = (list, active, base) => `<nav class="subnav">${list.map(([k, l]) => `<a href="${base}${k ? (base.includes('?') ? '&' : '?') + k : ''}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
+
+/** Invisible vertical strips over each point; hovering or touching one shows a tooltip and a guide line. */
+function hits(pts, w, h, tip, pad = { t: 0, b: 0 }) {
+  return pts.map(([px, py], i) => {
+    const l = i ? (pts[i - 1][0] + px) / 2 : px - 6, r = i < pts.length - 1 ? (px + pts[i + 1][0]) / 2 : px + 6;
+    return `<rect class="hit" x="${l}" y="0" width="${Math.max(1, r - l)}" height="${h}" fill="transparent" data-tip="${esc(tip(i))}" data-dot="${px},${py}"/>`;
+  }).join('');
+}
+
+// One shared tooltip for every chart (mouse hover on desktop, touch-and-drag on phones).
+let tipEl = null;
+function showTip(target, cx, cy) {
+  const svg = target.ownerSVGElement; if (!svg) return;
+  tipEl ||= Object.assign(document.createElement('div'), { className: 'chart-tip' });
+  if (!tipEl.isConnected) document.body.appendChild(tipEl);
+  const [label, ...rest] = target.dataset.tip.split(': ');
+  tipEl.innerHTML = `<span>${esc(label)}</span><b>${esc(rest.join(': '))}</b>`;
+  svg.querySelectorAll('.hover').forEach(n => n.classList.remove('hover'));
+  svg.querySelector('.guide')?.remove(); svg.querySelector('.guide-dot')?.remove();
+  const [dx, dy] = target.dataset.dot.split(',').map(Number);
+  const vb = svg.viewBox.baseVal, NS = 'http://www.w3.org/2000/svg';
+  if (target.classList.contains('hit-bar')) target.nextElementSibling?.classList.add('hover');
+  else {
+    const g = document.createElementNS(NS, 'line'); Object.entries({ x1: dx, x2: dx, y1: 0, y2: vb.height, class: 'guide' }).forEach(([k, v]) => g.setAttribute(k, v));
+    const c = document.createElementNS(NS, 'circle'); Object.entries({ cx: dx, cy: dy, r: 4, class: 'guide-dot' }).forEach(([k, v]) => c.setAttribute(k, v));
+    svg.append(g, c);
+  }
+  const box = svg.getBoundingClientRect();
+  const sx = box.left + dx / vb.width * box.width, sy = box.top + dy / vb.height * box.height;
+  tipEl.style.display = 'block';
+  const tw = tipEl.offsetWidth;
+  tipEl.style.left = Math.min(innerWidth - tw - 8, Math.max(8, sx - tw / 2)) + 'px';
+  tipEl.style.top = Math.max(8, sy - tipEl.offsetHeight - 12) + 'px';
+}
+function hideTip() {
+  if (tipEl) tipEl.style.display = 'none';
+  document.querySelectorAll('svg .hover').forEach(n => n.classList.remove('hover'));
+  document.querySelectorAll('svg .guide, svg .guide-dot').forEach(n => n.remove());
+}
+document.addEventListener('pointermove', e => {
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  if (el?.dataset?.tip) showTip(el, e.clientX, e.clientY); else if (tipEl?.style.display === 'block') hideTip();
+}, { passive: true });
+document.addEventListener('pointerdown', e => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else hideTip(); }, { passive: true });
+document.addEventListener('scroll', hideTip, { passive: true, capture: true });
+window.addEventListener('hashchange', hideTip);
+
+/** Small pop-up menu next to a button. items: [{ label, icon (html), danger, onClick }] */
+export function menu(anchor, items) {
+  document.querySelector('.pop-menu')?.remove();
+  const m = document.createElement('div'); m.className = 'pop-menu';
+  m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : `<button data-i="${i}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${it.icon || ''}<span>${esc(it.label)}</span></button>`).join('');
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
+  m.style.top = (r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', out, true); };
+  const out = e => { if (!m.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', out, true));
+  m.onclick = e => { const i = e.target.closest('[data-i]')?.dataset.i; if (i == null) return; close(); items[i].onClick?.(); };
+  return close;
+}

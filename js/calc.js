@@ -97,7 +97,7 @@ export const assetInvested = a => (Number(a.invested) || 0) * fxRate(a.currency)
 export const activeAssets = () => S.all('Assets').filter(a => a.status !== 'closed');
 export const activeLiabilities = () => S.all('Liabilities').filter(l => l.status !== 'closed');
 export function wealth() {
-  const accs = activeAccounts().map(a => ({ a, bal: accountBalance(a) }));
+  const accs = activeAccounts().map(a => ({ a, bal: accountBalance(a) * fxRate(a.currency) }));
   const accAssets = accs.filter(x => x.bal > 0).reduce((s, x) => s + x.bal, 0);
   const accDebt = accs.filter(x => x.bal < 0).reduce((s, x) => s - x.bal, 0);
   const byClass = {};

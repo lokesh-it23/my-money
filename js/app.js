@@ -42,8 +42,10 @@ function renderStatus() {
   const dot = document.getElementById('sync');
   if (!dot) return;
   const st = S.status;
-  const label = { synced: 'Saved', saving: 'Saving…', syncing: 'Syncing…', offline: 'Offline – will save later', error: 'Not saved – tap to retry', idle: '' }[st.state] || st.state;
+  const label = { synced: 'Saved', saving: 'Saving…', syncing: 'Syncing…', offline: 'Offline', error: 'Retry', idle: '',
+    auth: st.pending ? `Sync ${st.pending}` : 'Sync' }[st.state] || st.state;
   dot.className = `sync ${st.state}`;
+  document.body.classList.toggle('busy', st.state === 'syncing' || st.state === 'saving');
   dot.title = st.error || label;
   dot.textContent = label;
 }
@@ -80,7 +82,10 @@ function shell() {
   document.getElementById('bell').onclick = () => openNotifications();
   document.getElementById('fab').onclick = toggleFab;
   shellIcons();
-  document.getElementById('sync').onclick = () => S.refresh();
+  document.getElementById('sync').onclick = () => {
+    if (S.status.state === 'auth' || (S.getBackend()?.name === 'google' && !google.hasValidToken())) return google.signIn(false, { silent: true });
+    S.refresh();
+  };
   document.getElementById('eye').onclick = () => { togglePrivacy(); app.rerender(); };
 }
 
@@ -97,10 +102,9 @@ function loginScreen(msg = '') {
       ${msg ? `<p class="neg small">${esc(msg)}</p>` : ''}
       <p class="hint">The app can only see the one sheet it creates — nothing else in your Drive.</p>
     </div></div>`;
-  document.getElementById('g').onclick = async () => {
-    const btn = document.getElementById('g'); btn.disabled = true; btn.textContent = 'Connecting…';
-    try { await google.signIn(true); localStorage.setItem('mm_mode', 'google'); await startGoogle(true); }
-    catch (e) { loginScreen(e.message); }
+  document.getElementById('g').onclick = () => {
+    const btn = document.getElementById('g'); btn.disabled = true; btn.textContent = 'Opening Google…';
+    localStorage.setItem('mm_mode', 'google'); google.signIn(true);
   };
   document.getElementById('d').onclick = async () => { localStorage.setItem('mm_mode', 'demo'); await startDemo(); };
 }
@@ -109,22 +113,19 @@ async function startDemo() {
   S.useBackend(demo); await demo.connect(); shell(); await S.refresh(); render();
 }
 
-async function startGoogle(fresh = false) {
+async function startGoogle(justSignedIn = false) {
   S.useBackend(google);
-  shell(); render();                                    // show cached data immediately
-  if (!fresh && !google.hasValidToken()) {
-    document.getElementById('banner').innerHTML = `<button class="banner" id="reconnect">Tap to reconnect to Google and sync</button>`;
-    document.getElementById('reconnect').onclick = async () => {
-      try { await google.signIn(false); document.getElementById('banner').innerHTML = ''; await google.connect(); await S.refresh(); }
-      catch (e) { toast(e.message, 'err'); }
-    };
+  shell(); render();                                    // cached data shows at once, like a native app
+  if (!google.hasValidToken()) {                        // token expired: don't open Google by itself, just offer Sync
+    S.status.state = 'auth'; renderStatus();
+    if (!google.currentUser()) return loginScreen();
     return;
   }
   try {
-    if (fresh) toast('Setting up your sheet…');
+    if (justSignedIn) { await google.loadUser(); if (!localStorage.getItem('mm_sheet_id')) toast('Setting up your sheet…'); }
     await google.connect();
     await S.refresh();
-  } catch (e) { toast(e.message, 'err'); }
+  } catch (e) { if (!e.auth) toast(e.message, 'err'); else { S.status.state = 'auth'; renderStatus(); } }
 }
 
 function signOut() {
@@ -138,12 +139,19 @@ function signOut() {
 S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) render(); else renderStatus(); });
 window.addEventListener('hashchange', () => { document.querySelectorAll('.sheet-wrap').forEach(w => w.remove()); document.body.classList.remove('no-scroll'); render(); });
 window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap')) render(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.getBackend()) S.refresh(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !S.getBackend()) return;
+  if (S.getBackend().name === 'google' && !google.hasValidToken()) { S.status.state = 'auth'; renderStatus(); return; }
+  S.refresh();
+});
 
 P.applyTheme(); P.applyTextSize();
+const back = google.handleRedirect();                  // returning from Google sign-in?
 const mode = localStorage.getItem('mm_mode');
-if (mode === 'demo') startDemo();
-else if (mode === 'google' && google.currentUser()) startGoogle();
+if (back?.ok) { localStorage.setItem('mm_mode', 'google'); startGoogle(true); }
+else if (back?.error && !google.currentUser()) { localStorage.removeItem('mm_mode'); loginScreen(back.needsPrompt ? '' : 'Google sign-in failed: ' + back.error); }
+else if (mode === 'demo') startDemo();
+else if (mode === 'google' && google.currentUser()) { startGoogle(); if (back?.needsPrompt) setTimeout(() => google.signIn(true), 300); }
 else loginScreen();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

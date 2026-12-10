@@ -78,3 +78,13 @@ cd my-money
 python3 -m http.server 8000
 # open http://localhost:8000
 ```
+
+
+## Authorized redirect URI (needed from version 0.4)
+
+Sign-in now happens inside the app window (no separate Chrome pop-up). In Google Cloud →
+**Google Auth Platform → Clients → your Web client**, under **Authorized redirect URIs**, add exactly:
+
+    https://lokesh-it23.github.io/my-money/
+
+Keep the JavaScript origin `https://lokesh-it23.github.io` as well, then click **Save**.
