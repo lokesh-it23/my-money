@@ -3,8 +3,8 @@
 // Until it is set, the app only offers Demo mode.
 export const GOOGLE_CLIENT_ID = '846923114987-mhhmjs30q0e5ulou3gikabh2mddnotu3.apps.googleusercontent.com';
 
-export const APP_NAME = 'My Money';
-export const SHEET_TITLE = 'My Money – Data';
+export const APP_NAME = 'Finora';
+export const SHEET_TITLE = 'Finora – Data';
 
 // The app tags its sheet with this Drive property so it can find it again
 // on any device. With the drive.file permission it can only ever see files it created.

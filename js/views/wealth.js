@@ -2,12 +2,13 @@
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ASSET_CLASSES, GEOGRAPHIES } from '../schema.js';
+import { icon } from '../icons.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE } from '../ui.js';
 import { renderAssets, openAssetForm, openAssetDetail } from './assets.js';
 import { renderLiabilities, openLoanForm } from './loans.js';
 import { takeSnapshot } from './overview.js';
 
-const TABS = [['assets', 'Assets'], ['liabilities', 'Liabilities'], ['insights', 'Insights'], ['allocation', 'Allocation'], ['snapshots', 'Snapshots']];
+const TABS = [['assets', 'Assets'], ['liabilities', 'Liabilities'], ['insights', 'Insights'], ['allocation', 'Allocation'], ['snapshots', 'History']];
 
 export function render(root, { query }) {
   const tab = query.get('tab') || 'assets';
@@ -15,10 +16,10 @@ export function render(root, { query }) {
   if (query.get('new') === 'liability') { history.replaceState(null, '', '#/wealth?tab=liabilities'); setTimeout(() => openLoanForm(), 50); }
   const w = C.wealth();
   root.innerHTML = `<h1>Wealth</h1>
-    <p class="muted">Net worth <b class="${w.netWorth >= 0 ? '' : 'neg'}">${inr(w.netWorth)}</b> · assets ${inr(w.assets)} · liabilities ${inr(w.liabilities)}</p>
+    <p class="muted">Net worth ${inr(w.netWorth)} · assets ${inr(w.assets)} · liabilities ${inr(w.liabilities)}</p>
     <nav class="subnav">${TABS.map(([k, l]) => `<a href="#/wealth?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav><div id="wtab"></div>`;
   const el = root.querySelector('#wtab');
-  ({ assets: renderAssets, liabilities: renderLiabilities, insights, allocation: el2 => allocation(el2, query.get('view') || 'asset'), snapshots })[tab]?.(el);
+  ({ assets: el2 => renderAssets(el2, query.get('cls')), liabilities: renderLiabilities, insights, allocation: el2 => allocation(el2, query.get('view') || 'asset'), snapshots })[tab]?.(el);
 }
 
 // ── Insights ────────────────────────────────────────────────────────
@@ -57,8 +58,9 @@ function insights(el) {
 // ── Allocation ──────────────────────────────────────────────────────
 function allocation(el, view) {
   const sub = [['asset', 'Asset allocation'], ['geography', 'Geography'], ['sip', 'Monthly SIP plan']];
-  el.innerHTML = `<div class="chips">${sub.map(([k, l]) => `<button data-v="${k}" class="${k === view ? 'on' : ''}">${l}</button>`).join('')}</div><div id="av"></div>`;
-  el.querySelector('.chips').onclick = e => { const v = e.target.dataset.v; if (v) location.hash = `#/wealth?tab=allocation&view=${v}`; };
+  const short = { asset: 'Allocation', geography: 'Geography', sip: 'SIP' };
+  el.innerHTML = `<div class="seg">${sub.map(([k]) => `<button data-v="${k}" class="${k === view ? 'on' : ''}">${short[k]}</button>`).join('')}</div><div id="av"></div>`;
+  el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) location.hash = `#/wealth?tab=allocation&view=${v}`; };
   ({ asset: assetAlloc, geography, sip })[view](el.querySelector('#av'));
 }
 
@@ -72,25 +74,28 @@ function assetAlloc(el) {
     return { c, act, cur: by[c] || 0, tgt, tv: tgt * total, gap, diff: tgt * total - (by[c] || 0) }; });
   const off = rows.filter(r => Math.abs(r.gap) > thr);
   const over = [...rows].sort((a, b) => b.gap - a.gap)[0], under = [...rows].sort((a, b) => a.gap - b.gap)[0];
+  const gapTone = r => Math.abs(r.gap) <= thr ? 'g' : r.gap > 0 ? 'r' : Math.abs(r.gap) > 0.2 ? 'r' : 'a';
+  const sgn = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%';
+  const tgtList = ASSET_CLASSES.filter(c => targets[c] > 0);
   el.innerHTML = `
-  <section class="card"><div class="row between"><h2>Target allocation</h2><button class="link small" data-edit>✎ Edit</button></div>
-    <div class="split">${ASSET_CLASSES.filter(c => targets[c] > 0).map(c => `<span style="flex:${targets[c]};background:${CLASS_COLORS[c]}"></span>`).join('')}</div>
-    <div class="row gap wrap small">${ASSET_CLASSES.filter(c => targets[c] > 0).map(c => `<span><i class="dot" style="background:${CLASS_COLORS[c]}"></i>${esc(c)} <b>${targets[c]}%</b></span>`).join('')}</div>
-    ${tSum !== 100 ? `<p class="neg small">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>
-  <section class="card"><h2>Current allocation</h2>
-    ${total ? `<p class="${off.length ? 'neg' : 'pos'} small">${off.length ? `⚠ Needs rebalancing. ${off.length} categor${off.length > 1 ? 'ies are' : 'y is'} off by over ${pct(thr)}.` : '✓ Balanced. Every category is within ' + pct(thr) + ' of its target.'}</p>` : ''}
-    <div class="row gap wrap">${donut(rows.map(r => ({ label: r.c, value: r.cur, color: CLASS_COLORS[r.c] })), inr(total), 'Total')}
-      <div class="legend">${rows.map(r => `<div class="kv small"><span><i class="dot" style="background:${CLASS_COLORS[r.c]}"></i>${esc(r.c)}</span><span><b>${pct(r.act, 1)}</b> ${inr(r.cur)}</span></div>`).join('')}</div></div></section>
-  <section class="card"><h2>Target vs actual</h2><div class="scroll-x"><table class="tbl"><thead><tr><th>Category</th><th>Actual</th><th>Target</th><th>Gap</th><th>Action</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${esc(r.c)}</td><td>${pct(r.act, 1)}<br><span class="muted">${inr(r.cur)}</span></td><td>${pct(r.tgt)}<br><span class="muted">${inr(r.tv)}</span></td>
-      <td class="${Math.abs(r.gap) > thr ? 'neg' : ''}">${r.gap >= 0 ? '+' : ''}${(r.gap * 100).toFixed(1)}%</td>
-      <td>${Math.abs(r.gap) <= 0.02 ? '<span class="status ok">On track</span>' : r.diff > 0 ? `<span class="status warn">Add ${inr(r.diff)}</span>` : `<span class="status bad">Reduce ${inr(-r.diff)}</span>`}</td></tr>`).join('')}
-  </tbody></table></div></section>
-  ${total && rows.length ? `<section class="card"><h2>Insights</h2>
-    ${over.gap > 0.02 ? `<p>💡 <b>Trim ${esc(over.c)}</b> — overweight by ${(over.gap * 100).toFixed(1)}%. Reducing ${inr(-over.diff)} brings it to your ${pct(over.tgt)} target.</p>` : ''}
-    ${under.gap < -0.02 ? `<p>💡 <b>Boost ${esc(under.c)}</b> — underweight by ${(-under.gap * 100).toFixed(1)}%. Adding ${inr(under.diff)} closes the gap.</p>
-      <p>💡 <b>Next investment</b> — route your next SIP or lump sum to ${esc(under.c)} for the biggest impact on balance.</p>` : ''}
-    ${rows.filter(r => Math.abs(r.gap) <= 0.02 && r.tgt).map(r => `<p>✓ <b>${esc(r.c)} on target</b> — well within your target range.</p>`).join('')}</section>` : ''}`;
+  <section class="panel"><div class="row between" style="margin-bottom:1rem"><h3>Target allocation</h3><button class="link small row" style="gap:.375rem" data-edit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
+    <div class="split tall">${tgtList.map(c => `<span style="flex:${targets[c]};background:${CLASS_COLORS[c]}"></span>`).join('')}</div>
+    <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${tgtList.map(c => `<span class="row xs" style="gap:.375rem"><span class="sq" style="background:${CLASS_COLORS[c]}"></span><span class="muted">${esc(c)}</span><b>${targets[c]}%</b></span>`).join('')}</div>
+    ${tSum !== 100 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>
+  <section class="panel"><h3 style="margin-bottom:.75rem">Current allocation</h3>
+    ${total ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} categor${off.length > 1 ? 'ies are' : 'y is'} off by over ${pct(thr)}.` : 'Balanced. Every category is within ' + pct(thr) + ' of its target.'}</span></div>` : '<p class="muted small">Add assets to see your allocation.</p>'}
+    ${total ? `${donut(rows.map(r => ({ label: r.c, value: r.cur, color: CLASS_COLORS[r.c] })), inr(total), 'Total')}
+    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<div class="legend-row"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span></div>`).join('')}</div>
+    <div class="tva"><h3 style="margin-bottom:.25rem">Target vs Actual</h3>
+      ${rows.map(r => `<div class="tva-row"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted')}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
+        <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b><span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span></span></div>
+        <div style="margin:.25rem 0 0 1.625rem">${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></div></div>`).join('')}
+    </div>` : ''}</section>
+  ${total && rows.length ? `<section class="panel"><h3 class="row" style="gap:.5rem">${icon('target', 'icon-svg i16')} Insights</h3>
+    ${over.gap > 0.02 ? `<div class="insight a">${icon('bulb')}<div><b>Trim ${esc(over.c)}</b><p>Overweight by ${(over.gap * 100).toFixed(1)}%. Reducing ${inr(-over.diff)} brings it to your ${pct(over.tgt)} target.</p></div></div>` : ''}
+    ${under.gap < -0.02 ? `<div class="insight">${icon('bulb')}<div><b>Boost ${esc(under.c)}</b><p>Underweight by ${(-under.gap * 100).toFixed(1)}%. Adding ${inr(under.diff)} closes the gap to ${pct(under.tgt)}.</p></div></div>
+      <div class="insight">${icon('bulb')}<div><b>Next investment</b><p>Route your next SIP or lump-sum to ${esc(under.c)} for the biggest impact on balance.</p></div></div>` : ''}
+    ${rows.filter(r => Math.abs(r.gap) <= 0.02 && r.tgt).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.c)} on target</b><p>Well within your target range.</p></div></div>`).join('')}</section>` : ''}`;
   el.querySelector('[data-edit]').onclick = () => sheet('Target allocation', `<form class="form" id="ta">
     ${ASSET_CLASSES.map(c => `<label>${esc(c)} %<input name="${esc(c)}" type="number" min="0" max="100" step="any" value="${targets[c] || 0}"></label>`).join('')}
     <label>Flag categories off by more than (%)<input name="__thr" type="number" step="any" value="${S.setting('rebalance_threshold') || 5}"></label>
@@ -130,7 +135,7 @@ function geography(el, mode = 'All assets') {
 function fxSheet() {
   const rates = S.settingJSON('fx_rates', {});
   const curs = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'];
-  const def = { USD: 84.5, EUR: 91, GBP: 107, SGD: 63, AED: 23, CAD: 61, AUD: 55, JPY: 0.56, CHF: 96 };
+  const def = C.FX;
   sheet('Exchange rates (₹ per unit)', `<form class="form" id="fx">${curs.map(c => `<label>${c}<input name="${c}" type="number" step="any" value="${rates[c] || def[c]}"></label>`).join('')}
     <p class="hint">Used to convert holdings in other currencies to ₹. Update them when you like.</p><button class="btn full">Save</button></form>`, { onMount(el, close) {
     el.querySelector('#fx').onsubmit = e => { e.preventDefault(); const d = formData(e.target); const out = {}; curs.forEach(c => out[c] = Number(d[c]) || def[c]); S.setSetting('fx_rates', JSON.stringify(out)); close(); toast('Rates saved'); };

@@ -103,7 +103,7 @@ async function createSheet() {
   const ss = await api(SHEETS, { method: 'POST', body: JSON.stringify({ properties: { title: SHEET_TITLE }, sheets }) });
   await api(`${DRIVE}/${ss.spreadsheetId}`, {
     method: 'PATCH',
-    body: JSON.stringify({ appProperties: { [SHEET_TAG.key]: SHEET_TAG.value }, description: 'Data for the My Money app. Edit with care: the first row of each tab must stay as it is.' }),
+    body: JSON.stringify({ appProperties: { [SHEET_TAG.key]: SHEET_TAG.value }, description: 'Data for the Finora app. Edit with care: the first row of each tab must stay as it is.' }),
   });
   sheetId = ss.spreadsheetId;
   headers = Object.fromEntries(Object.entries(TABS).map(([t, c]) => [t, [...c]]));

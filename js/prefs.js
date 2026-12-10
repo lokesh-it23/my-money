@@ -12,7 +12,7 @@ export const toggleTheme = () => setTheme(theme() === 'dark' ? 'light' : 'dark')
 
 export const SIZES = [['0.9', 'Small'], ['1', 'Default'], ['1.1', 'Large'], ['1.2', 'Larger']];
 export const textSize = () => get('mm_text', '1');
-export function applyTextSize(z = textSize()) { document.body.style.zoom = z === '1' ? '' : z; }
+export function applyTextSize(z = textSize()) { document.documentElement.style.fontSize = (16 * Number(z || 1)) + 'px'; }
 export function setTextSize(z) { set('mm_text', z); applyTextSize(z); }
 
 // In-app reminder switches

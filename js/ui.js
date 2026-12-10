@@ -4,15 +4,16 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 /** ₹ in Indian short form: ₹65.62L, ₹1.05 Cr, ₹4.3K */
 export const privacy = { hidden: (() => { try { return localStorage.getItem('mm_hide') === '1'; } catch { return false; } })() };
 export function togglePrivacy() { privacy.hidden = !privacy.hidden; try { localStorage.setItem('mm_hide', privacy.hidden ? '1' : '0'); } catch {} }
+const trim = x => x.includes('.') ? x.replace(/\.?0+$/, '') : x;
 export function inr(n, { sign = false, full = false } = {}) {
   if (privacy.hidden) return '₹ ••••';
   n = Number(n) || 0;
   const neg = n < 0, a = Math.abs(n);
   let s;
   if (full) s = a.toLocaleString('en-IN', { maximumFractionDigits: 0 });
-  else if (a >= 1e7) s = (a / 1e7).toFixed(2) + ' Cr';
-  else if (a >= 1e5) s = (a / 1e5).toFixed(2) + 'L';
-  else if (a >= 1e3) s = (a / 1e3).toFixed(1) + 'K';
+  else if (a >= 1e7) s = trim((a / 1e7).toFixed(2)) + ' Cr';
+  else if (a >= 1e5) s = trim((a / 1e5).toFixed(2)) + 'L';
+  else if (a >= 1e3) s = trim((a / 1e3).toFixed(1)) + 'K';
   else s = a.toFixed(0);
   return (neg ? '−' : sign ? '+' : '') + '₹' + s;
 }
@@ -44,7 +45,7 @@ export function sheet(title, bodyHtml, { onMount } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'sheet-wrap';
   wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <div class="sheet-head"><h2>${esc(title)}</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+    <div class="sheet-head"><h2>${esc(title)}</h2><button class="icon-btn" data-close aria-label="Close"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div class="sheet-body">${bodyHtml}</div></div>`;
   document.body.appendChild(wrap);
   document.body.classList.add('no-scroll');
@@ -130,7 +131,7 @@ export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr
 /** Donut. parts: [{label, value, color}] */
 export function donut(parts, centerTop = '', centerBottom = '') {
   const total = parts.reduce((s, p) => s + p.value, 0) || 1;
-  let a = -Math.PI / 2; const R = 70, r = 48, cx = 80, cy = 80;
+  let a = -Math.PI / 2; const R = 72, r = 54, cx = 80, cy = 80;
   const arcs = parts.filter(p => p.value > 0).map(p => {
     const a2 = a + p.value / total * Math.PI * 2 - 0.0001;
     const large = a2 - a > Math.PI ? 1 : 0;

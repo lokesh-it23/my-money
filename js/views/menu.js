@@ -1,4 +1,4 @@
-// FinBoom-style "More" bottom sheet, notifications, settings, what's new and help.
+// Menu bottom sheet, notifications, settings and help.
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { icon } from '../icons.js';
@@ -8,7 +8,7 @@ import { TABS } from '../schema.js';
 
 const ITEMS = [['shield', 'Essentials', '#/more/essentials'], ['target', 'Goals', '#/more/goals'], ['trend', 'Wealth insights', '#/wealth?tab=insights'],
   ['pie', 'Money insights', '#/money/insights'], ['sliders', 'Money settings', '#/money/settings'], ['calculator', 'Calculators', '#/more/calculators'],
-  ['repeat', 'Recurring', '#/money/recurring'], ['sparkles', "What's New", '#/more/whats-new'], ['help', 'Help', '#/more/help'], ['settings', 'Settings', '#/more/settings']];
+  ['repeat', 'Recurring', '#/money/recurring'], ['help', 'Help', '#/more/help'], ['settings', 'Settings', '#/more/settings']];
 
 function menuHtml() {
   const u = S.getBackend()?.currentUser() || {};
@@ -25,7 +25,7 @@ function menuHtml() {
 }
 
 export function installHelp() {
-  sheet('Install My Money', `<div class="help"><h3>Android (Chrome)</h3><p>Tap the ⋮ menu → <b>Install app</b> or <b>Add to Home screen</b>.</p>
+  sheet('Install Finora', `<div class="help"><h3>Android (Chrome)</h3><p>Tap the ⋮ menu → <b>Install app</b> or <b>Add to Home screen</b>.</p>
     <h3>iPhone / iPad (Safari)</h3><p>Tap the Share button → <b>Add to Home Screen</b>.</p>
     <h3>Computer (Chrome / Edge)</h3><p>Click the install icon at the right end of the address bar.</p>
     <p class="hint">It then opens full-screen with its own icon and works offline.</p></div>`);
@@ -104,18 +104,18 @@ export function renderSettings(root, { query, app }) {
       ${url ? `<a class="btn ghost full" href="${url}" target="_blank" rel="noopener">${icon('sheet')} Open my Google Sheet ↗</a>` : ''}</section>
     <section class="card"><h2>Sync</h2><p class="small">Status: <b>${esc(S.status.state)}</b>${S.status.pending ? ` · ${S.status.pending} change(s) waiting` : ''}${S.status.lastSync ? ` · last synced ${S.status.lastSync.toLocaleTimeString()}` : ''}</p>
       ${S.status.error ? `<p class="neg small">${esc(S.status.error)}</p>` : ''}<button class="btn ghost full" data-a="sync">Sync now</button></section>
-    <section class="card"><h2>Install app</h2><p class="hint">Add My Money to your home screen for instant access. Opens like a native app with no browser tabs.</p>
+    <section class="card"><h2>Install app</h2><p class="hint">Add Finora to your home screen for instant access. Opens like a native app with no browser tabs.</p>
       <button class="btn ghost full" data-a="install">${icon('phone')} ${P.isInstalled() ? 'Already installed' : 'Install app'}</button></section>
     <section class="card"><button class="btn danger ghost full" data-a="out">${b.name === 'demo' ? 'Leave demo' : 'Sign out'}</button></section>`;
   if (tab === 'preferences') body = `
     <section class="card"><h2>Appearance</h2>
-      <div class="seg">${[['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-theme="${k}" class="${P.theme() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg">${[['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-set-theme="${k}" class="${P.theme() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <p class="eyebrow pad">Text size</p><p class="hint">Make text throughout the app larger or smaller. Saved on this device.</p>
       <div class="size-pick">${P.SIZES.map(([z, l]) => `<button data-size="${z}" class="${P.textSize() === z ? 'on' : ''}" style="font-size:${14 * z}px">Aa<br><span class="small">${l}</span></button>`).join('')}</div>
-      <div class="switch"><span>Hide totals (privacy mode)<span class="hint" style="display:block">Shows •••• instead of amounts</span></span><input type="checkbox" data-hide ${privacy.hidden ? 'checked' : ''}></div></section>
-    <section class="card"><h2>Reminders</h2><p class="hint">Shown under the bell 🔔. Changes take effect immediately.</p>
+      <div class="switch"><span>Hide totals (privacy mode)<span class="hint" style="display:block">Shows •••• instead of amounts</span></span><input type="checkbox" class="toggle" data-hide ${privacy.hidden ? 'checked' : ''}></div></section>
+    <section class="card"><h2>Reminders</h2><p class="hint">Shown under the bell at the top. Changes take effect immediately.</p>
       ${[['recurring', 'Recurring payment reminders'], ['budget', 'Budget alerts'], ['maturity', 'Deposit maturity & money owed to you'], ['snapshot', 'Monthly snapshot reminder'], ['goals', 'Off-track goals']]
-        .map(([k, l]) => `<label class="switch"><span>${l}</span><input type="checkbox" data-rem="${k}" ${P.reminder(k) ? 'checked' : ''}></label>`).join('')}</section>
+        .map(([k, l]) => `<label class="switch"><span>${l}</span><input type="checkbox" class="toggle" data-rem="${k}" ${P.reminder(k) ? 'checked' : ''}></label>`).join('')}</section>
     <section class="card"><h2>Currency</h2><p class="small">Totals are shown in <b>₹ INR</b>. Holdings in other currencies are converted with your rates.</p><a class="small" href="#/wealth?tab=allocation&view=geography">Set exchange rates →</a></section>`;
   if (tab === 'data') body = `
     <section class="card"><h2>Export data</h2><p class="hint">Export all your data (accounts, assets, liabilities, snapshots, goals, transactions) at any time. Your data is yours.</p>
@@ -126,7 +126,7 @@ export function renderSettings(root, { query, app }) {
   root.innerHTML = `<h1>Settings</h1><p class="muted">Account, preferences &amp; privacy</p>
     <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${body}`;
   root.onclick = async e => {
-    const t = e.target.closest('[data-theme]')?.dataset.theme; if (t) { P.setTheme(t); return app.rerender(); }
+    const t = e.target.closest('[data-set-theme]')?.dataset.setTheme; if (t) { P.setTheme(t); return app.rerender(); }
     const z = e.target.closest('[data-size]')?.dataset.size; if (z) { P.setTextSize(z); return app.rerender(); }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'sync') { await S.refresh(); app.rerender(); }
@@ -141,21 +141,12 @@ export function renderSettings(root, { query, app }) {
     }
   };
   root.onchange = e => {
-    if (e.target.dataset.rem) P.setReminder(e.target.dataset.rem, e.target.checked);
+    if (e.target.dataset.rem) { P.setReminder(e.target.dataset.rem, e.target.checked); app.rerender(); }
     if (e.target.hasAttribute('data-hide')) { togglePrivacy(); app.rerender(); }
   };
 }
 
-// ── What's new & Help ───────────────────────────────────────────────
-const CHANGES = [
-  ['Version 0.3', 'December 2026', ['New FinBoom-style menu that slides up from the bottom', 'Dark mode and text size', 'Notifications bell with recurring, budget, maturity, snapshot and goal reminders', 'Settings: account, preferences and data export (CSV / JSON / Excel)', 'Money settings page and in-app help']],
-  ['Version 0.2', 'December 2026', ['Wealth: assets, loans, insights, allocation, geography, SIP plan and snapshots', 'Budget, money insights and recurring payments', 'Goals, Essentials health check and 10 calculators', 'Privacy mode to hide amounts']],
-  ['Version 0.1', 'December 2026', ['Sign in with Google; the app creates your own Google Sheet', 'Overview, transactions and accounts', 'Works offline and syncs when you are back online']],
-];
-export function renderWhatsNew(root) {
-  root.innerHTML = `<h1>What's New</h1><p class="muted">Everything that shipped recently</p>${CHANGES.map(([v, d, list]) =>
-    `<section class="card"><div class="row between"><h2>${esc(v)}</h2><span class="pill">${esc(d)}</span></div><ul>${list.map(x => `<li class="small">${esc(x)}</li>`).join('')}</ul></section>`).join('')}`;
-}
+// ── Help ────────────────────────────────────────────────────────────
 const HELP = [
   ['Getting started', [['Set up your accounts', 'Open Accounts → Add account. Pick the type, type today\'s balance as the opening balance and the date it was true. Entries on or after that date move the balance. For a credit card, enter what you owe as a negative number.'],
     ['Why are my numbers hidden?', 'That\'s privacy mode. Tap the eye at the top (or Menu → Show totals) to show amounts. It only changes what\'s on screen.']]],
@@ -167,11 +158,11 @@ const HELP = [
     ['Loans you took', 'Wealth → Liabilities → Add liability. With the outstanding, rate and EMI the app shows your debt-free date, interest left and the full schedule. Record payment splits each EMI into principal and interest.'],
     ['Loans you gave', 'Add an asset of type Loan Given. Record repayments as they arrive; it shows how much has been repaid.'],
     ['Snapshots', 'Take a snapshot each month to chart your net worth over time.']]],
-  ['Your data', [['Where is my data?', 'In a Google Sheet called "My Money – Data" in your own Google Drive. The app can only see that one sheet. Don\'t rename the first row of any tab.'],
+  ['Your data', [['Where is my data?', 'In a Google Sheet called "Finora – Data" in your own Google Drive. The app can only see that one sheet. Don\'t rename the first row of any tab.'],
     ['Offline', 'Changes are saved on your phone first and sent to the sheet when you\'re online. The dot at the top shows the sync status.'],
     ['Analysis on a laptop', 'Settings → Data → Download Excel, then open it in the analysis website.']]],
 ];
 export function renderHelp(root) {
-  root.innerHTML = `<h1>How can we help?</h1><p class="muted">Short guides for everything in My Money.</p>${HELP.map(([g, items]) =>
+  root.innerHTML = `<h1>How can we help?</h1><p class="muted">Short guides for everything in Finora.</p>${HELP.map(([g, items]) =>
     `<p class="eyebrow pad">${esc(g)}</p><section class="card help">${items.map(([q, a]) => `<details><summary><b>${esc(q)}</b></summary><p>${esc(a)}</p></details>`).join('')}</section>`).join('')}`;
 }

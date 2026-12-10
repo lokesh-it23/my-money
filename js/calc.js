@@ -26,7 +26,7 @@ export function txInRange(from, to, { includeExcluded = false } = {}) {
 }
 export const monthRange = ymStr => [monthStart(ymStr), `${ymStr}-31`];
 
-/** Income / spending / invested for a list of transactions (FinBoom's rules). */
+/** Income / spending / invested for a list of transactions. */
 export function totals(txs) {
   const exE = exemptSet('expense'), exI = exemptSet('income');
   let income = 0, spending = 0, invested = 0;
@@ -74,7 +74,8 @@ export const accountBalance = acc => accountFlows(acc).balance;
 export const activeAccounts = () => S.all('Accounts').filter(a => !a.archived);
 
 // ── Wealth ──────────────────────────────────────────────────────────
-const FX = { INR: 1 };
+/** Starting exchange rates (₹ per unit) until the user sets their own in Wealth → Allocation → Geography. */
+export const FX = { INR: 1, USD: 84.5, EUR: 91, GBP: 107, SGD: 63, AED: 23, CAD: 61, AUD: 55, JPY: 0.56, CHF: 96 };
 export function fxRate(cur) {
   if (!cur || cur === 'INR') return 1;
   const rates = S.settingJSON('fx_rates', {});

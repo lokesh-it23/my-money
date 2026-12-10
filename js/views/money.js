@@ -7,8 +7,9 @@ import { openTxForm } from './txform.js';
 
 const state = { type: 'All', month: null, q: '', bMonth: null, period: 'Month', from: '', to: '' };
 
-function subnav(active) {
-  const tabs = [['', 'Transactions'], ['budget', 'Budget'], ['insights', 'Insights'], ['recurring', 'Recurring'], ['settings', 'Settings']];
+export function subnav(active) {
+  if (active === 'recurring') active = 'settings';
+  const tabs = [['', 'Transactions'], ['budget', 'Budget'], ['insights', 'Insights'], ['settings', 'Settings']];
   return `<nav class="subnav">${tabs.map(([k, l]) => `<a href="#/money${k ? '/' + k : ''}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 
@@ -77,8 +78,7 @@ function transactions(root) {
       <span class="qi ${x.type === 'Income' ? 'pos' : x.type === 'Transfer' ? '' : 'neg'}">${x.type === 'Income' ? '↘' : x.type === 'Transfer' ? '⇄' : '↗'}</span>
       <div class="grow"><b>${esc(x.description || C.categoryOf(x))}</b><span class="muted small">${esc(C.categoryOf(x))}${x.type === 'Transfer' ? ` · ${esc(accName(x.account_id))} → ${esc(accName(x.to_account_id))}` : x.account_id ? ' · ' + esc(accName(x.account_id)) : ''}${x.source === 'Recurring' ? ' · ↻' : ''}${x.exclude_reports ? ' · left out of reports' : ''}</span></div>
       <b class="${x.type === 'Income' ? 'pos' : ''}">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${inr(x.amount, { full: true }).replace('−', '')}</b></li>`).join('')}</ul></section>`).join('')
-    : `<section class="card"><p class="muted">No ${state.type === 'All' ? 'entries' : state.type.toLowerCase() + ' entries'} in ${esc(monthLabel(state.month))}. Tap + to add one.</p></section>`}
-  <button class="fab" data-add aria-label="Add entry">+</button>`;
+    : `<section class="card"><p class="muted">No ${state.type === 'All' ? 'entries' : state.type.toLowerCase() + ' entries'} in ${esc(monthLabel(state.month))}. Tap + to add one.</p></section>`}`;
   root.onclick = e => {
     const b = e.target.closest('button');
     if (b?.dataset.type) { state.type = b.dataset.type; transactions(root); }

@@ -3,7 +3,10 @@ import * as google from './backend-google.js';
 import * as demo from './backend-demo.js';
 import { APP_NAME } from './config.js';
 import { esc, toast, privacy, togglePrivacy } from './ui.js';
-import { icon } from './icons.js';
+import { icon, LOGO } from './icons.js';
+import { openTxForm } from './views/txform.js';
+import { openAssetForm } from './views/assets.js';
+import { openLoanForm } from './views/loans.js';
 import * as P from './prefs.js';
 import { openMore, openNotifications, notifications } from './views/menu.js';
 import * as overview from './views/overview.js';
@@ -27,6 +30,9 @@ function render() {
   const r = route();
   const el = main();
   if (!el) return;
+  el.onclick = el.onchange = el.oninput = el.onsubmit = null;   // drop the previous page's handlers
+  el.dataset.page = r.page || 'overview';
+  closeFab();
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
   ROUTES[r.page].render(el, { sub: r.sub, query: r.query, app });
   renderStatus(); shellIcons();
@@ -48,15 +54,31 @@ function shellIcons() {
   if (bell) { const n = notifications().length; bell.innerHTML = icon('bell') + (n ? `<span class="badge">${n}</span>` : ''); }
 }
 
+const FAB_ITEMS = [['Expense', 'up', 'neg'], ['Income', 'down', 'pos'], ['Transfer', 'swap', ''], ['Asset', 'coins', 'blue'], ['Liability', 'landmark', 'neg']];
+function closeFab() { document.querySelector('.fab-dim')?.remove(); document.querySelector('.fab-list')?.remove(); document.getElementById('fab')?.classList.remove('open'); }
+function toggleFab() {
+  if (document.querySelector('.fab-list')) return closeFab();
+  document.getElementById('fab').classList.add('open');
+  const dim = document.createElement('div'); dim.className = 'fab-dim'; dim.onclick = closeFab;
+  const list = document.createElement('div'); list.className = 'fab-list';
+  list.innerHTML = FAB_ITEMS.map(([l, i, c], n) => `<button data-k="${l}" style="animation-delay:${(FAB_ITEMS.length - 1 - n) * 40}ms"><span class="${c}">${icon(i)}</span>${l}</button>`).join('');
+  list.onclick = e => { const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return; closeFab();
+    if (k === 'Asset') openAssetForm(); else if (k === 'Liability') openLoanForm(); else openTxForm(null, { type: k }); };
+  document.body.append(dim, list);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFab(); });
+
 function shell() {
   document.getElementById('app').innerHTML = `
-    <header class="top"><b class="logo">${esc(APP_NAME)}</b><div class="top-right"><button id="sync" class="sync"></button>
+    <header class="top"><a class="logo" href="#/">${LOGO}${esc(APP_NAME)}</a><div class="top-right"><button id="sync" class="sync"></button>
       <button id="eye" class="eye" aria-label="Show or hide amounts"></button><button id="bell" class="eye bell" aria-label="Notifications"></button></div></header>
     <div id="banner"></div>
     <main id="main"></main>
+    <button class="fab-main" id="fab" aria-label="Add">${icon('plus')}</button>
     <nav class="bottom-nav">${NAV.map(([p, l, i]) => p === 'more' ? `<a href="#/more" data-p="more" data-more>${icon(i)}${l}</a>` : `<a href="#/${p}" data-p="${p}">${icon(i)}${l}</a>`).join('')}</nav>`;
   document.querySelector('[data-more]').onclick = e => { e.preventDefault(); openMore(app); };
   document.getElementById('bell').onclick = () => openNotifications();
+  document.getElementById('fab').onclick = toggleFab;
   shellIcons();
   document.getElementById('sync').onclick = () => S.refresh();
   document.getElementById('eye').onclick = () => { togglePrivacy(); app.rerender(); };
@@ -66,7 +88,7 @@ function loginScreen(msg = '') {
   const ready = google.isConfigured();
   document.getElementById('app').innerHTML = `<div class="login">
     <div class="login-card">
-      <div class="logo-mark">₹</div>
+      <div class="logo-mark">${LOGO}</div>
       <h1>${esc(APP_NAME)}</h1>
       <p class="muted">Track spending, net worth and goals. Your data is saved in a Google Sheet in <b>your own</b> Google Drive.</p>
       <button class="btn full google" id="g" ${ready ? '' : 'disabled'}><span class="g">G</span> Sign in with Google</button>

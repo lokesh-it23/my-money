@@ -1,12 +1,13 @@
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { inr, pct, esc, niceDate, sparkline, bar, toast, monthLabel } from '../ui.js';
+import { icon } from '../icons.js';
 import { openTxForm } from './txform.js';
 import { dueBanner, reviewRecurring } from './money.js';
 import { goalCard } from './goals.js';
 import { openAssetDetail } from './assets.js';
 
-const ui = { invOpen: false, goalsOpen: true, cls: 'All' };
+const ui = { wealthOpen: true, invOpen: true, goalsOpen: true, cls: 'All' };
 
 const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#e2672a', 'Commodities': '#d4a20b', 'Cash & Savings': '#57606a',
   'Crypto': '#8e44ad', 'Alternatives': '#c2185b', 'Other': '#95a5a6' };
@@ -24,17 +25,26 @@ export function takeSnapshot() {
 function onboarding() {
   const hasAny = S.all('Accounts').length + S.all('Assets').length + S.all('Liabilities').length + S.all('Transactions').length;
   if (hasAny) return '';
+  const snapOk = S.all('Accounts').length + S.all('Assets').length + S.all('Liabilities').length > 0;
   return `<section class="card onboard">
-    <p class="eyebrow">Welcome</p><h2>Know your net worth, then watch it grow.</h2>
+    <p class="eyebrow">Welcome to Finora</p><h2>Know your net worth, then watch it grow.</h2>
+    <p class="muted">Three quick steps to your first dashboard.</p>
     <ol class="steps">
-      <li><b>Add what you own or owe</b><span class="muted">Accounts, investments, property, loans.</span>
-        <div class="row gap wrap"><a class="chip" href="#/accounts?new=1">+ Account</a><a class="chip" href="#/wealth?new=asset">+ Asset</a><a class="chip" href="#/wealth?new=liability">+ Liability</a></div></li>
-      <li><b>Take your first snapshot</b><span class="muted">Anchors today's net worth so it can be charted over time.</span>
-        <div class="row gap"><button class="chip" data-act="snap">+ Take snapshot</button></div></li>
-      <li><b>Track money in / out</b> <span class="tag">Optional</span><span class="muted">See where each month is going.</span>
-        <div class="row gap"><button class="chip" data-act="income">+ Income</button><button class="chip" data-act="expense">+ Expense</button></div></li>
+      <li><span class="n">1</span><div><b>Add what you own or owe</b><p>Accounts, investments, property, loans — anything that's part of your net worth.</p>
+        <div class="row gap wrap"><a class="chip" href="#/accounts?new=1">${icon('plus', 'icon-svg i14')} Account</a><a class="chip" href="#/wealth?new=asset">${icon('plus', 'icon-svg i14')} Asset</a><a class="chip" href="#/wealth?new=liability">${icon('plus', 'icon-svg i14')} Liability</a></div></div></li>
+      <li style="opacity:${snapOk ? 1 : .5}"><span class="n">2</span><div><b>Take your first snapshot</b><p>Anchors today's net worth so we can chart it over time.</p>
+        <button class="chip" data-act="snap">${icon('camera', 'icon-svg i14')} Take snapshot</button></div></li>
+      <li><span class="n">3</span><div><b>Track money in / out</b> <span class="micro">Optional</span><p>See where each month is going. Skip this for now if you only care about net worth.</p>
+        <div class="row gap"><button class="chip" data-act="income">${icon('plus', 'icon-svg i14')} Income</button><button class="chip" data-act="expense">${icon('plus', 'icon-svg i14')} Expense</button></div></div></li>
     </ol></section>`;
 }
+
+const TYPE_TONE = { 'Equity': ['var(--pos-weak)', 'var(--brand)'], 'Debt': ['var(--blue-weak)', 'var(--blue)'], 'Real Estate': ['color-mix(in srgb, #7b3f7a 14%, var(--card))', '#9a4f98'],
+  'Commodities': ['var(--amber-weak)', 'var(--amber)'], 'Cash & Savings': ['var(--soft)', 'var(--muted)'], 'Crypto': ['color-mix(in srgb, #8e44ad 14%, var(--card))', '#8e44ad'] };
+export const typeTag = (cls, label) => { const [bg, fg] = TYPE_TONE[cls] || ['var(--soft)', 'var(--muted)']; return `<span class="type-tag" style="background:${bg};color:${fg}">${esc(label)}</span>`; };
+const relTime = iso => { const d = Math.round((new Date(C.today()) - new Date(iso)) / 864e5); return d <= 0 ? 'Today' : d === 1 ? '1d ago' : d < 30 ? `${d}d ago` : niceDate(iso); };
+const secHead = (key, ic, title, right = '') => `<button class="sec-head" data-toggle="${key}">${icon('chev', 'icon-svg i16 chev')}<span class="${ic[1] || 'muted'}">${icon(ic[0], 'icon-svg i16')}</span>
+  <span class="grow row gap"><span class="t truncate">${title}</span></span>${right}</button>`;
 
 export function render(root) {
   const w = C.wealth();
@@ -46,92 +56,99 @@ export function render(root) {
   const t = C.totals(C.txInRange(...C.monthRange(m)));
   const budgets = S.all('Budgets').filter(b => b.month === m);
   const budgetTotal = budgets.reduce((a, b) => a + (Number(b.amount) || 0), 0);
-  const recent = [...S.all('Transactions')].sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).slice(0, 5);
-  const accName = id => S.get('Accounts', id)?.name || '';
+  const recent = [...S.all('Transactions')].sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).slice(0, 3);
   const assetShare = w.assets + w.liabilities ? w.assets / (w.assets + w.liabilities) : 1;
-  const maxClass = Math.max(1, ...Object.values(w.byClass));
-  const maxLiab = Math.max(1, ...Object.values(w.byLiab));
+  const classes = Object.entries(w.byClass).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const liabs = Object.entries(w.byLiab).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const inv = C.investments();
   const goals = S.all('Goals');
-  const top = C.spendByCategory(C.txInRange(...C.monthRange(m))).slice(0, 5);
-  const maxTop = Math.max(1, ...top.map(x => x[1]));
+  const off = goals.filter(g => C.goalStatus(g).status === 'Off track').length;
+  const mLabel = new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+  const clsRow = (k, v, max, color, href) => `<a class="cls-row" href="${href}"><div class="row"><span class="dot" style="background:${color};margin:0"></span><span class="grow truncate">${esc(k)}</span><span>${inr(v)}</span>${icon('up', 'icon-svg i12 muted')}</div>
+    <div class="bar thin"><span style="width:${v / max * 100}%;background:${color}"></span></div></a>`;
+  const hold = C.activeAssets().filter(a => a.asset_type !== 'Loan Given');
+  const holdCls = [...new Set(hold.map(a => a.category))];
+  const shown = hold.filter(a => ui.cls === 'All' || a.category === ui.cls).sort((a, b) => C.assetValue(b) - C.assetValue(a)).slice(0, 6);
+  const snapDate = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
   root.innerHTML = `
   ${onboarding()}${dueBanner()}
   <section class="card">
-    <div class="row between"><p class="eyebrow">Net worth · ₹ INR</p><p class="muted small">as of ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p></div>
+    <div class="row between start" style="margin-bottom:.75rem"><span class="label">Net worth · ₹ INR</span><span class="xs muted">Values as of ${snapDate}</span></div>
     <p class="big">${inr(w.netWorth)}</p>
-    ${change !== null ? `<p class="${change >= 0 ? 'pos' : 'neg'} small">${change >= 0 ? '▲' : '▼'} ${inr(Math.abs(change))} (${pct(last.net_worth ? change / Math.abs(last.net_worth) : 0, 1)}) <span class="muted">vs last snapshot</span></p>` : '<p class="muted small">Take a snapshot to track change over time</p>'}
-    ${sparkline(series)}
-    <div class="row between small muted"><span>${snaps[0] ? niceDate(snaps[0].date) : ''}</span><button class="link" data-act="snap">Take snapshot</button></div>
+    ${change !== null ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">vs last snapshot</span></div>`
+      : '<div class="nw-change"><span class="xs muted">Take a snapshot to track change over time</span></div>'}
+    ${series.length > 1 ? sparkline(series) : ''}
+    ${series.length > 1 ? `<div class="date-row"><span>${snaps[0] ? new Date(snaps[0].date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</span><span>${snapDate}</span></div>` : ''}
+    <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=snapshots">View history →</a></div>
   </section>
 
-  <section class="card">
-    <div class="row between"><p class="eyebrow">This month</p><span class="pill">${esc(monthLabel(m))}</span></div>
-    <div class="grid3">
-      <div><p class="eyebrow">In</p><p class="mid pos">${inr(t.income)}</p></div>
-      <div><p class="eyebrow">Out</p><p class="mid neg">${inr(t.spending)}</p>${t.invested ? `<p class="small pos">+ ${inr(t.invested)} invested</p>` : ''}</div>
-      <div><p class="eyebrow">Saved</p><p class="mid">${inr(t.saved)}</p></div>
-    </div>
-    ${budgetTotal ? `<div class="row between small"><span class="muted">Budget used</span><span>${pct(t.spending / budgetTotal)} of ${inr(budgetTotal)}</span></div>${bar(t.spending / budgetTotal, t.spending > budgetTotal ? 'var(--neg)' : 'var(--brand)')}` : ''}
-    <div class="row between small links"><a href="#/money/budget">Set a budget →</a><a href="#/money/recurring">Recurring →</a><a href="#/money/insights">Insights →</a></div>
-  </section>
-
-  <p class="eyebrow pad">Quick add</p>
+  <p class="label" style="margin:0 0 .5rem">Quick add</p>
   <div class="quick">
-    <button data-act="expense"><span class="qi neg">↗</span>Expense</button>
-    <button data-act="income"><span class="qi pos">↘</span>Income</button>
-    <a href="#/wealth?new=asset"><span class="qi">◈</span>Asset</a>
-    <button data-act="snap"><span class="qi">◉</span>Snapshot</button>
+    <button data-act="expense"><span class="qi r">${icon('up')}</span>Expense</button>
+    <button data-act="income"><span class="qi g">${icon('down')}</span>Income</button>
+    <a href="#/wealth?new=asset"><span class="qi b">${icon('coins')}</span>Asset</a>
+    <button data-act="snap"><span class="qi a">${icon('camera')}</span>Snapshot</button>
   </div>
 
-  <section class="card">
-    <div class="row between"><p class="eyebrow">Recent activity</p><a class="small" href="#/money">All →</a></div>
-    ${recent.length ? `<ul class="list">${recent.map(x => `<li data-tx="${x.id}">
-      <span class="qi ${x.type === 'Income' ? 'pos' : x.type === 'Transfer' ? '' : 'neg'}">${x.type === 'Income' ? '↘' : x.type === 'Transfer' ? '⇄' : '↗'}</span>
-      <div class="grow"><b>${esc(x.description || C.categoryOf(x))}</b><span class="muted small">${niceDate(x.date)} · ${esc(C.categoryOf(x))}${x.account_id ? ' · ' + esc(accName(x.account_id)) : ''}</span></div>
-      <b class="${x.type === 'Income' ? 'pos' : ''}">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${inr(x.amount).replace('−', '')}</b></li>`).join('')}</ul>` : '<p class="muted small">No entries yet.</p>'}
-  </section>
-
-  ${top.length ? `<section class="card"><p class="eyebrow">Top spending this month</p>
-    ${top.map(([c, v]) => { const b = budgets.find(x => x.category === c); const lim = b ? Number(b.amount) : 0;
-      return `<div class="kv"><span>${esc(c)}</span><b class="${lim && v > lim ? 'neg' : ''}">${inr(v)}${lim ? `<span class="muted small"> / ${inr(lim)}</span>` : ''}</b></div>${bar(lim ? v / Math.max(lim, v) : v / maxTop, lim && v > lim ? 'var(--neg)' : 'var(--brand)')}`; }).join('')}
-  </section>` : ''}
-
-  <section class="card">
-    <p class="eyebrow">Wealth</p>
-    <div class="split"><span style="flex:${assetShare}"></span><span class="neg-bg" style="flex:${1 - assetShare}"></span></div>
-    <div class="row between small"><span class="pos">${pct(assetShare)} assets</span><span class="neg">${pct(1 - assetShare)} liabilities</span></div>
-    <div class="two-col">
-      <div class="sub-card pos-tint"><div class="row between"><b class="small">ASSETS</b><b class="pos">${inr(w.assets)}</b></div>
-        ${Object.entries(w.byClass).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
-          `<div class="kv small"><span><i class="dot" style="background:${CLASS_COLORS[k] || '#999'}"></i>${esc(k)}</span><span>${inr(v)}</span></div>${bar(v / maxClass, CLASS_COLORS[k])}`).join('') || '<p class="muted small">No assets yet</p>'}
-      </div>
-      <div class="sub-card neg-tint"><div class="row between"><b class="small">LIABILITIES</b><b class="neg">${inr(w.liabilities)}</b></div>
-        ${Object.entries(w.byLiab).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
-          `<div class="kv small"><span><i class="dot" style="background:var(--neg)"></i>${esc(k)}</span><span>${inr(v)}</span></div>${bar(v / maxLiab, 'var(--neg)')}`).join('') || '<p class="muted small">No liabilities</p>'}
-      </div>
+  <section class="card month3">
+    <div class="row between base" style="margin-bottom:1rem"><span class="label">This month</span><span class="pill">${esc(mLabel)}</span></div>
+    <div class="grid3">
+      <div class="truncate"><span class="label">In</span><p class="val pos">${inr(t.income)}</p></div>
+      <div><span class="label">Out</span><p class="val neg truncate">${inr(t.spending)}</p>${t.invested ? `<p class="xs pos" style="margin-top:.375rem">+ ${inr(t.invested)} invested</p>` : ''}</div>
+      <div class="truncate"><span class="label">Saved</span><p class="val saved">${inr(t.saved)}</p></div>
     </div>
-    <div class="row gap small links"><a href="#/accounts">Accounts →</a><a href="#/wealth">All assets →</a><a href="#/wealth?tab=liabilities">All liabilities →</a></div>
+    ${budgetTotal ? `<div class="row between xs" style="margin-top:1rem"><span class="muted">Budget used</span><span>${pct(t.spending / budgetTotal)} of ${inr(budgetTotal)}</span></div>${bar(t.spending / budgetTotal, t.spending > budgetTotal ? 'var(--neg)' : 'var(--brand)')}` : ''}
+    <div class="links"><a href="#/money/budget">${budgetTotal ? 'Budget' : 'Set a budget'} →</a><a href="#/money/recurring">Recurring →</a><a href="#/money/insights">Insights →</a></div>
   </section>
 
-  <section class="card">
-    <button class="row between collapse" data-toggle="inv"><b>${ui.invOpen ? '▾' : '▸'} 📈 Investments</b><span class="${inv.gain >= 0 ? 'pos' : 'neg'}"><b>${inr(inv.gain, { sign: true })}</b> ${pct(inv.pct, 1)}</span></button>
-    ${ui.invOpen ? (() => { const hold = C.activeAssets().filter(a => a.asset_type !== 'Loan Given'); const cls = [...new Set(hold.map(a => a.category))];
-      const shown = hold.filter(a => ui.cls === 'All' || a.category === ui.cls).sort((a, b) => C.assetValue(b) - C.assetValue(a)).slice(0, 6);
-      return `<div class="sub-card pos-tint" style="margin-top:10px"><div class="row between"><span class="eyebrow">Performance</span><a class="small" href="#/wealth?tab=insights">Details →</a></div>
-        <p class="mid ${inv.gain >= 0 ? 'pos' : 'neg'}">${inr(inv.gain, { sign: true })} (${pct(inv.pct, 1)})</p>
-        <div class="grid2 small"><div><span class="eyebrow">Invested</span><br><b>${inr(inv.invested)}</b></div><div><span class="eyebrow">Current value</span><br><b>${inr(inv.value)}</b></div></div></div>
-        <div class="row between" style="margin-top:10px"><span class="eyebrow">Top holdings</span><a class="small" href="#/wealth">All assets →</a></div>
-        <div class="chips">${['All', ...cls].map(c => `<button data-cls="${esc(c)}" class="${ui.cls === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-        <div class="two-col">${shown.map(a => `<div class="sub-card" style="border:1px solid var(--line)" data-asset="${a.id}"><span class="small">${esc(a.name)}</span><br><b>${inr(C.assetValue(a))}</b><br><span class="tag">${esc(a.asset_type)}</span></div>`).join('')}</div>`; })() : ''}
+  <section class="card p0">
+    <div class="row between base" style="padding:1rem 1rem .25rem"><span class="label">Recent activity</span><a class="arrow-link" href="#/money">All →</a></div>
+    ${recent.length ? `<ul class="list recent" style="padding:0 1rem .5rem">${recent.map(x => `<li data-tx="${x.id}">
+      <span class="${x.type === 'Income' ? 'pos' : 'muted'}">${icon(x.type === 'Income' ? 'down' : x.type === 'Transfer' ? 'swap' : 'up', 'icon-svg i16')}</span>
+      <div class="grow"><div class="truncate">${esc(x.description || C.categoryOf(x))}</div><span class="xs muted">${relTime(x.date)}</span></div>
+      <b class="${x.type === 'Income' ? 'pos' : ''}">${x.type === 'Income' ? '+ ' : x.type === 'Expense' ? '− ' : ''}${inr(x.amount).replace('−', '')}</b></li>`).join('')}</ul>`
+      : '<p class="muted small" style="padding:0 1rem 1rem">No entries yet.</p>'}
   </section>
-  <section class="card">
-    <button class="row between collapse" data-toggle="goals"><b>${ui.goalsOpen ? '▾' : '▸'} ◎ Goals <span class="tag">${goals.length}</span></b>${(() => { const off = goals.filter(g => C.goalStatus(g).status === 'Off track').length; return goals.length ? `<span class="status ${off ? 'warn' : 'ok'}">${off ? off + ' OFF-TRACK' : 'ON TRACK'}</span>` : ''; })()}</button>
-    ${ui.goalsOpen ? (goals.length ? `<ul class="list">${goals.slice(0, 4).map(goalCard).join('')}</ul><a class="small" href="#/more/goals">Manage →</a>` : '<p class="muted small">No goals yet. <a href="#/more/goals">Create one →</a></p>') : ''}
-  </section>`;
+
+  <section class="sec ${ui.wealthOpen ? '' : 'closed'}">${secHead('wealth', ['scale'], 'Wealth')}
+    <div class="sec-body">
+      <div class="split"><span style="flex:${assetShare}"></span><span class="neg-bg" style="flex:${1 - assetShare}"></span></div>
+      <div class="row between xs" style="margin-bottom:1.25rem"><span class="pos" style="text-transform:uppercase;letter-spacing:.05em">${pct(assetShare)} assets</span><span class="neg" style="text-transform:uppercase;letter-spacing:.05em">${pct(1 - assetShare)} liabilities</span></div>
+      <div class="two-col" style="margin:0">
+        <div class="tint g"><div class="row between base" style="margin-bottom:.625rem"><a class="row gap" style="gap:.375rem;color:var(--muted)" href="#/wealth">${icon('trendup', 'icon-svg i14 pos')}<span class="label">Assets</span><span class="count micro">${classes.length}</span></a><b class="pos" style="font-size:1.25rem">${inr(w.assets)}</b></div>
+          ${classes.map(([k, v]) => clsRow(k, v, classes[0][1], CLASS_COLORS[k] || '#999', `#/wealth?cls=${encodeURIComponent(k)}`)).join('') || '<p class="muted small">No assets yet</p>'}</div>
+        <div class="tint r"><div class="row between base" style="margin-bottom:.625rem"><a class="row gap" style="gap:.375rem;color:var(--muted)" href="#/wealth?tab=liabilities">${icon('trenddown', 'icon-svg i14 neg')}<span class="label">Liabilities</span><span class="count micro">${liabs.length}</span></a><b class="neg" style="font-size:1.25rem">${inr(w.liabilities)}</b></div>
+          ${liabs.map(([k, v]) => clsRow(k, v, liabs[0][1], 'var(--neg)', '#/wealth?tab=liabilities')).join('') || '<p class="muted small">No liabilities</p>'}</div>
+      </div>
+      <div class="links muted-links left"><a href="#/accounts">Accounts →</a><a href="#/wealth">All assets →</a><a href="#/wealth?tab=liabilities">All liabilities →</a></div>
+    </div></section>
+
+  <section class="sec ${ui.invOpen ? '' : 'closed'}">${secHead('inv', ['trendup'], 'Investments',
+    `<b style="font-size:.875rem">${inr(inv.gain, { sign: true })}</b><span class="row ${inv.gain >= 0 ? 'brand' : 'neg'}" style="gap:.25rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')}<b class="xs">${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)}</b></span>`)}
+    <div class="sec-body stack">
+      <div class="tint g" style="padding:1rem 1rem 1rem 1rem"><div class="row between base" style="margin-bottom:.5rem"><span class="row" style="gap:.375rem">${icon('trendup', 'icon-svg i14 pos')}<span class="label">Performance</span></span><a class="arrow-link" href="#/wealth?tab=insights">Details →</a></div>
+        <div class="row wrap base" style="gap:.25rem .75rem"><span class="${inv.gain >= 0 ? 'pos' : 'neg'}" style="font-size:1.5rem;font-weight:600;line-height:1">${inr(inv.gain, { sign: true })}</span><b class="small ${inv.gain >= 0 ? 'pos' : 'neg'}">(${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)})</b></div>
+        <div class="grid2" style="margin-top:.75rem;padding-top:.75rem;border-top:1px solid color-mix(in srgb, var(--line) 60%, transparent)"><div><span class="label">Invested</span><p>${inr(inv.invested)}</p></div><div><span class="label">Current value</span><p><b>${inr(inv.value)}</b></p></div></div></div>
+      <div class="tint a" style="padding:0"><div class="row between base" style="padding:.75rem .75rem .5rem 1rem;border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent)"><span class="row" style="gap:.375rem"><span class="amber">${icon('coins', 'icon-svg i14')}</span><span class="label">Top holdings</span></span><a class="arrow-link" href="#/wealth">All assets →</a></div>
+        ${hold.length ? `<div class="chips" style="padding:.75rem .75rem .5rem">${['All', ...holdCls].map(c => `<button data-cls="${esc(c)}" class="${ui.cls === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
+        <div class="holding-grid">${shown.map(a => `<div class="holding" data-asset="${a.id}"><div class="n truncate">${esc(a.name)}</div><div class="v">${inr(C.assetValue(a))}</div>${typeTag(a.category, a.asset_type)}</div>`).join('')}</div>`
+        : '<p class="muted small" style="padding:.75rem 1rem">No holdings yet. <a href="#/wealth?new=asset">Add an asset →</a></p>'}</div>
+    </div></section>
+
+  <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals <span class="count">${goals.length}</span>`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
+    <div class="sec-body" style="padding:0">
+      ${goals.length ? goals.slice(0, 4).map(g => { const st = C.goalStatus(g); const yr = g.target_date ? new Date(g.target_date).getFullYear() : '';
+        return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
+          <span class="small text3" style="white-space:nowrap">${inr(Number(g.target_amount))}${yr ? ' by ' + yr : ''}</span></div>
+          <div class="bar"><span style="width:${st.pct * 100}%;background:${st.status === 'Off track' ? '#b45309' : 'var(--pos)'}"></span></div>
+          <div class="row between xs text3"><span>${pct(st.pct)} complete</span><span>${st.needed > 0 ? `invest ${inr(st.needed)} /mo` : 'on course'}</span></div></div>`; }).join('')
+        + '<div class="row" style="justify-content:flex-end;padding:.75rem 1rem"><a class="arrow-link" style="font-size:.75rem" href="#/more/goals">Manage →</a></div>'
+        : '<p class="muted small" style="padding:1rem">No goals yet. <a href="#/more/goals">Create one →</a></p>'}
+    </div></section>`;
   root.onclick = e => {
     const tg = e.target.closest('[data-toggle]')?.dataset.toggle;
+    if (tg === 'wealth') { ui.wealthOpen = !ui.wealthOpen; return render(root); }
     if (tg === 'inv') { ui.invOpen = !ui.invOpen; return render(root); }
     if (tg === 'goals') { ui.goalsOpen = !ui.goalsOpen; return render(root); }
     const cl = e.target.closest('[data-cls]')?.dataset.cls; if (cl) { ui.cls = cl; return render(root); }

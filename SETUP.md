@@ -1,4 +1,4 @@
-# My Money – setup guide
+# Finora – setup guide
 
 The app is plain HTML/CSS/JavaScript – no build step. You need two free things:
 1. **GitHub Pages** to host the app (gives you a `https://…github.io/…` link)
@@ -22,18 +22,18 @@ Your financial data is never in the repository – it lives in each user's own G
 ## 2. Create the Google Client ID (≈10 min, once)
 
 1. Go to <https://console.cloud.google.com/> and sign in with your Google account.
-2. Top bar → project picker → **New project** → name it `My Money` → **Create**, then select it.
+2. Top bar → project picker → **New project** → name it `Finora` → **Create**, then select it.
 3. **APIs & Services → Library** → search and **Enable** both:
    - **Google Sheets API**
    - **Google Drive API**
 4. **Google Auth Platform** (older UI: *APIs & Services → OAuth consent screen*) → **Get started**:
-   - App name: `My Money`, support email: your email
+   - App name: `Finora`, support email: your email
    - Audience: **External**
    - Contact email: your email → **Create**
 5. **Data access → Add or remove scopes** → tick `…/auth/drive.file` (and `openid`, `email`, `profile` if listed) → **Update → Save**.
    `drive.file` means the app can only touch the sheet it creates – nothing else in anyone's Drive.
 6. **Audience → Test users → Add users** → add your own Gmail (and friends who will test).
-7. **Clients → Create client** → Application type **Web application** → name `My Money web`
+7. **Clients → Create client** → Application type **Web application** → name `Finora web`
    - **Authorized JavaScript origins** → add
      - `https://YOUR-USERNAME.github.io`
      - `http://localhost:8000` (only if you also test on your computer)
@@ -62,7 +62,7 @@ It opens full-screen with its own icon, works offline, and saves to your sheet w
 ## 4. What happens on first sign-in
 
 1. You tap **Sign in with Google** and approve.
-2. The app looks for its sheet in your Drive. If none exists, it creates **"My Money – Data"** with
+2. The app looks for its sheet in your Drive. If none exists, it creates **"Finora – Data"** with
    these tabs: Transactions, Accounts, Assets, Liabilities, Goals, Recurring, Budgets, Snapshots, SipPlan,
    Categories, Rules, Settings.
 3. Every add / edit / delete is written to that sheet live. On another phone, sign in with the same

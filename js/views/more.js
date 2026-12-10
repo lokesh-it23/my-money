@@ -54,7 +54,7 @@ function rulesSheet() {
 }
 
 export function render(root, ctx) {
-  const subs = { goals: goals.render, essentials: essentials.render, calculators: calculators.render, settings: M.renderSettings, 'whats-new': M.renderWhatsNew, help: M.renderHelp };
+  const subs = { goals: goals.render, essentials: essentials.render, calculators: calculators.render, settings: M.renderSettings, help: M.renderHelp };
   if (subs[ctx.sub]) return subs[ctx.sub](root, ctx);
   M.renderMorePage(root, ctx.app);
 }
@@ -64,7 +64,7 @@ export function renderMoneySettings(root) {
   const exE = S.categories('expense').filter(c => c.exempt).map(c => c.name), exI = S.categories('income').filter(c => c.exempt).map(c => c.name);
   const custom = S.categories().filter(c => c.custom);
   root.innerHTML = `<h1>Money settings</h1><p class="muted">Recurring, categories &amp; budget rules</p>
-  <nav class="subnav"><a href="#/money">Transactions</a><a href="#/money/budget">Budget</a><a href="#/money/insights">Insights</a><a href="#/money/recurring">Recurring</a><a class="on" href="#/money/settings">Settings</a></nav>
+  <nav class="subnav"><a href="#/money">Transactions</a><a href="#/money/budget">Budget</a><a href="#/money/insights">Insights</a><a class="on" href="#/money/settings">Settings</a></nav>
   <section class="card flush"><ul class="list nav-list">
     <li><a href="#/money/recurring"><b>Recurring payments</b><span class="muted small" style="display:block">Rent, salary and bills that repeat. You confirm each one when it's due · ${S.all('Recurring').filter(r => r.active).length} of ${S.all('Recurring').length} active</span></a></li>
     <li><button data-act="cats"><b>Custom categories</b><span class="muted small" style="display:block">Hide built-ins or add your own for income and expense</span></button></li>

@@ -145,7 +145,8 @@ export function openAssetDetail(id) {
 }
 
 const state = { cls: 'All', q: '' };
-export function renderAssets(el) {
+export function renderAssets(el, cls) {
+  if (cls) { state.cls = cls; history.replaceState(null, '', '#/wealth'); }
   const list = S.all('Assets');
   const active = list.filter(a => a.status !== 'closed'), closed = list.filter(a => a.status === 'closed');
   const classes = [...new Set(active.map(a => a.category))];
@@ -157,7 +158,7 @@ export function renderAssets(el) {
   el.innerHTML = `
   <div class="row between gap"><input class="search grow" type="search" placeholder="Search holdings…" value="${esc(state.q)}" aria-label="Search holdings"><button class="btn small" data-add>+ Add asset</button></div>
   <div class="chips">${['All', ...classes].map(c => `<button data-cls="${esc(c)}" class="${state.cls === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-  <section class="card row between"><div><p class="eyebrow">${shown.length} holdings</p><p class="mid">${inr(total)}</p></div>
+  <section class="card row between"><div><p class="eyebrow">${shown.length} holding${shown.length === 1 ? '' : 's'}</p><p class="mid">${inr(total)}</p></div>
     <div style="text-align:right"><p class="eyebrow">Gain</p><p class="${total - inv >= 0 ? 'pos' : 'neg'}"><b>${inr(total - inv, { sign: true })}</b> ${pct(inv ? (total - inv) / inv : 0, 1)}</p></div></section>
   ${Object.entries(groups).sort((x, y) => y[1].reduce((s, a) => s + C.assetValue(a), 0) - x[1].reduce((s, a) => s + C.assetValue(a), 0)).map(([cat, items]) => `
     <p class="eyebrow pad"><i class="dot" style="background:${CLASS_COLORS[cat] || '#999'}"></i>${esc(cat)} · ${inr(items.reduce((s, a) => s + C.assetValue(a), 0))}</p>
