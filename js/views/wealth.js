@@ -1,11 +1,11 @@
 // Wealth: Assets · Liabilities · Insights · Allocation (asset / geography / SIP plan) · Snapshots
 import * as S from '../store.js';
 import * as C from '../calc.js';
-import { ASSET_CLASSES, GEOGRAPHIES } from '../schema.js';
+import { ASSET_CLASSES, GEOGRAPHIES, DEFAULT_SETTINGS } from '../schema.js';
 import { icon } from '../icons.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE, menu } from '../ui.js';
 import { lucide } from '../caticons.js';
-import { renderAssets, openAssetForm, openAssetDetail, openAddPicker, renderAssetPage } from './assets.js';
+import { renderAssets, openAssetForm, openAssetDetail, openAddPicker, renderAssetPage, assetsHeader } from './assets.js';
 import { renderLiabilities, openLoanForm, renderLoanPage } from './loans.js';
 import { takeSnapshot } from './overview.js';
 
@@ -18,12 +18,15 @@ export function render(root, { query, sub, id }) {
   if (tab === 'snapshots') { tab = 'insights'; query.set('view', 'snapshots'); }
   if (query.get('new') === 'asset') { history.replaceState(null, '', '#/wealth'); setTimeout(() => openAddPicker('asset'), 50); }
   if (query.get('new') === 'liability') { history.replaceState(null, '', '#/wealth?tab=liabilities'); setTimeout(() => openAddPicker('liability'), 50); }
-  const w = C.wealth();
-  root.innerHTML = `<h1>Wealth</h1>
-    <p class="muted">Net worth ${inr(w.netWorth)} · assets ${inr(w.assets)} · liabilities ${inr(w.liabilities)}</p>
-    <nav class="subnav">${TABS.map(([k, l]) => `<a href="#/wealth?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav><div id="wtab"></div>`;
-  const el = root.querySelector('#wtab');
-  ({ assets: el2 => renderAssets(el2, query.get('cls')), liabilities: renderLiabilities, insights: el2 => insightsTab(el2, query.get('view') || 'investments'), allocation: el2 => allocation(el2, query.get('view') || 'asset') })[tab]?.(el);
+  const nAssets = S.all('Assets').filter(a => a.status !== 'closed').length;
+  const HEAD = { assets: ['Assets', `${nAssets} asset${nAssets === 1 ? '' : 's'}`], liabilities: ['Liabilities', 'Track your debts'], insights: ['Insights', 'Gains, asset classes and biggest holdings'], allocation: ['Allocation', 'Asset allocation & rebalancing'] }[tab] || ['Wealth', ''];
+  root.innerHTML = `<div class="pg-head"><div style="min-width:0"><h1>${HEAD[0]}</h1><p class="page-sub">${esc(HEAD[1])}</p></div><div class="pg-act" id="wact"></div></div>
+    <nav class="subnav sticky">${TABS.map(([k, l]) => `<a href="#/wealth?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav><div id="wtab"></div>`;
+  const el = root.querySelector('#wtab'), act = root.querySelector('#wact');
+  if (tab === 'assets') { renderAssets(el, query.get('cls')); assetsHeader(act, el); }
+  else if (tab === 'liabilities') renderLiabilities(el, act);
+  else if (tab === 'insights') insightsTab(el, query.get('view') || 'investments');
+  else allocation(el, query.get('view') || 'asset');
 }
 
 // ── Insights (Investments | Snapshots) ──────────────────────────────
@@ -32,37 +35,45 @@ function insightsTab(el, view) {
   el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-iv]')?.dataset.iv; if (v) location.hash = `#/wealth?tab=insights&view=${v}`; };
   (view === 'snapshots' ? snapshots : insights)(el.querySelector('#iv'));
 }
+const insUI = { m: 11 };
 function insights(el) {
   const inv = C.investments();
   const months = Array.from({ length: 12 }, (_, i) => C.addMonths(C.ym(), i - 11));
-  const monthly = months.map(m => ({ label: new Date(m + '-01').toLocaleDateString('en-IN', { month: 'short' }), value: C.investedInMonth(m) }));
-  const sum12 = monthly.reduce((s, x) => s + x.value, 0), active = monthly.filter(x => x.value > 0).length;
+  const lab = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+  const monthly = months.map(m => ({ label: lab(m), value: C.investedInMonth(m) }));
+  const sum12 = monthly.reduce((s2, x) => s2 + x.value, 0), active = monthly.filter(x => x.value > 0).length;
   const assets = C.activeAssets().filter(a => a.asset_type !== 'Loan Given');
   const byClass = {};
   for (const a of assets) { const c = byClass[a.category] ||= { v: 0, i: 0 }; c.v += C.assetValue(a); c.i += C.assetInvested(a); }
-  const total = Object.values(byClass).reduce((s, c) => s + c.v, 0) || 1;
-  const biggest = [...assets].sort((a, b) => C.assetValue(b) - C.assetValue(a)).slice(0, 5);
-  const top5 = biggest.reduce((s, a) => s + C.assetValue(a), 0);
+  const total = Object.values(byClass).reduce((s2, c) => s2 + c.v, 0) || 1;
+  const classes = Object.entries(byClass).sort((x, y) => y[1].v - x[1].v);
+  const biggest = [...assets].sort((x, y) => C.assetValue(y) - C.assetValue(x)).slice(0, 5);
   const perf = assets.filter(a => C.assetInvested(a) > 0).map(a => ({ a, g: C.assetValue(a) - C.assetInvested(a), p: (C.assetValue(a) - C.assetInvested(a)) / C.assetInvested(a) })).sort((x, y) => y.p - x.p);
+  const at = Number(localStorage.getItem('mm_px_at') || 0), mins = at ? Math.round((Date.now() - at) / 60000) : null;
+  const sel = monthly[insUI.m] || monthly.at(-1), selM = months[insUI.m] || months.at(-1);
+  const gtxt = (v, i) => `${v - i >= 0 ? '+' : ''}${inr(v - i)} (${i ? (v - i >= 0 ? '+' : '') + pct((v - i) / i, 1) : '0.0%'})`;
   el.innerHTML = `
-  <section class="card"><div class="row between"><span class="label">Current value</span><span class="xs muted">Prices as of ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>
-    <p style="font-size:1.75rem;font-weight:600;letter-spacing:-.02em;margin:.375rem 0 .125rem">${inr(inv.value, { full: true })}</p>
-    <p class="xs muted">${(() => { const at = Number(localStorage.getItem('mm_px_at') || 0); if (!at) return 'Values are as you last saved them'; const m = Math.round((Date.now() - at) / 60000); return `Prices updated ${m < 1 ? 'just now' : m < 60 ? m + 'm ago' : Math.round(m / 60) + 'h ago'}`; })()}</p>
-    <div class="grid2" style="margin-top:.875rem;padding-top:.875rem;border-top:1px solid var(--line)"><div><span class="label">Invested</span><p style="font-weight:600;margin-top:.25rem">${inr(inv.invested)}</p></div>
-      <div><span class="label">Overall gain</span><p class="${inv.gain >= 0 ? 'pos' : 'neg'}" style="font-weight:600;margin-top:.25rem">${inr(inv.gain, { sign: true })} (${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)})</p></div></div></section>
-  <section class="card"><h2>Monthly investments</h2>
-    <p class="muted small">${inr(sum12)} in the last 12 months${active ? `, about ${inr(sum12 / active)} in months you invested` : ''}</p>
-    ${barChart(monthly)}
-    <div class="row between small" style="margin-top:.25rem"><b>${esc(monthly.at(-1).label)}: ${inr(monthly.at(-1).value)}</b><a class="arrow-link" href="#/money">See transactions →</a></div>
-    <p class="hint">From buys and Investment transactions. Sales are not subtracted.</p></section>
-  <section class="card"><div class="row between"><h2>By asset class</h2><a class="small" href="#/wealth?tab=allocation">See allocation →</a></div>
-    ${Object.entries(byClass).sort((a, b) => b[1].v - a[1].v).map(([k, c]) => `<div class="kv"><span><i class="dot" style="background:${CLASS_COLORS[k]}"></i>${esc(k)} <span class="muted small">${pct(c.v / total)}</span></span><b>${inr(c.v)}</b></div>
-      <div class="row between small muted"><span>Invested ${inr(c.i)}</span><span class="${c.v - c.i >= 0 ? 'pos' : 'neg'}">${inr(c.v - c.i, { sign: true })} (${pct(c.i ? (c.v - c.i) / c.i : 0, 1)})</span></div>${bar(c.v / total, CLASS_COLORS[k], `${k}: ${inr(c.v)} · ${pct(c.v / total)}`)}`).join('') || '<p class="muted">No holdings yet.</p>'}</section>
-  <section class="card"><h2>Biggest holdings</h2><p class="muted small">Your top ${biggest.length} are ${pct(top5 / total)} of your investments</p>
-    <ul class="list">${biggest.map(a => `<li data-asset="${a.id}"><div class="grow"><b>${esc(a.name)}</b>${bar(C.assetValue(a) / total, CLASS_COLORS[a.category], `${a.name}: ${inr(C.assetValue(a))}`)}</div><div style="text-align:right"><b>${inr(C.assetValue(a))}</b><span class="small muted" style="display:block">${pct(C.assetValue(a) / total)}</span></div></li>`).join('')}</ul></section>
-  ${perf.length ? `<section class="card"><h2>Best performers</h2><ul class="list">${perf.slice(0, 3).map(x => `<li data-asset="${x.a.id}"><div class="grow">${esc(x.a.name)}</div><b class="${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</b></li>`).join('')}</ul>
-    ${perf.length > 3 ? `<p class="eyebrow pad">Weakest</p><ul class="list">${perf.slice(-3).reverse().map(x => `<li data-asset="${x.a.id}"><div class="grow">${esc(x.a.name)}</div><b class="${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</b></li>`).join('')}</ul>` : ''}</section>` : ''}`;
-  el.onclick = e => { const id = e.target.closest('[data-asset]')?.dataset.asset; if (id) openAssetDetail(id); };
+  <section class="card ins-card"><div class="row between"><span class="label">Current value</span><span class="xs muted">Prices as of ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>
+    <p class="ins-big">${inr(inv.value, { full: true })}</p>
+    <p class="small muted" style="margin:0">${mins == null ? 'Values are as you last saved them' : `Prices updated ${mins < 1 ? 'just now' : mins < 60 ? mins + 'm ago' : Math.round(mins / 60) + 'h ago'}`}</p>
+    <div class="grid2 ins-split"><div><span class="label">Invested</span><p>${inr(inv.invested)}</p></div>
+      <div><span class="label">Overall gain</span><p class="${inv.gain >= 0 ? 'pos' : 'neg'}">${gtxt(inv.value, inv.invested)}</p></div></div></section>
+  <section class="card ins-card"><b class="ins-h">Monthly investments</b><p class="small muted" style="margin:.125rem 0 .75rem">${inr(sum12)} in the last 12 months${active ? `, about ${inr(sum12 / active)} in months you invested` : ''}</p>
+    <div id="mi-chart">${barChart(monthly, { h: 170, color: '#6366f1', every: 2, thin: .4 })}</div>
+    <div class="row between" style="margin-top:.75rem"><span style="font-size:.9375rem">${esc(sel.label)}: ${inr(sel.value)}</span><a class="arrow-link small" href="#/money?type=All&category=Investment&from=${C.monthRange(selM)[0]}&to=${C.monthRange(selM)[1]}">See transactions ${icon('chevr', 'icon-svg i12')}</a></div>
+    <p class="small muted" style="margin:.75rem 0 0">From buys and Investment transactions. Sales are not subtracted.</p></section>
+  <section class="card ins-card"><div class="row between"><b class="ins-h">By asset class</b><a class="small arrow-link" href="#/wealth?tab=allocation">See allocation</a></div>
+    ${classes.length ? `<div class="cls-strip">${classes.map(([k, c]) => `<span style="flex:${c.v};background:${CLASS_COLORS[k] || '#999'}" data-tip="${esc(k)}: ${inr(c.v)} · ${pct(c.v / total)}"></span>`).join('')}</div>
+    ${classes.map(([k, c]) => `<a class="ins-row" href="#/wealth?cls=${encodeURIComponent(k)}"><span class="dot" style="background:${CLASS_COLORS[k]}"></span><div class="grow"><span>${esc(k)} <span class="xs muted">${pct(c.v / total)}</span></span><span class="xs muted" style="display:block">Invested ${inr(c.i)}</span></div>
+      <div style="text-align:right"><b>${inr(c.v)}</b><span class="xs ${c.v - c.i >= 0 ? 'pos' : 'neg'}" style="display:block">${gtxt(c.v, c.i)}</span></div>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('')}` : '<p class="muted">No holdings yet.</p>'}</section>
+  <section class="card ins-card"><b class="ins-h">Biggest holdings</b>
+    ${biggest.map(a => { const v = C.assetValue(a); return `<div class="ins-row" data-asset="${a.id}"><div class="grow"><span class="truncate" style="display:block">${esc(a.name)}</span><div class="hold-bar"><span style="width:${v / total * 100}%"></span></div></div>
+      <div style="text-align:right;flex:none"><b>${inr(v)}</b><span class="xs muted" style="display:block">${pct(v / total)}</span></div>${icon('chevr', 'icon-svg i14 muted')}</div>`; }).join('') || '<p class="muted">No holdings yet.</p>'}</section>
+  ${perf.length > 1 ? `<section class="card ins-card"><b class="ins-h">Best &amp; weakest performers</b>${[...perf.slice(0, 3), ...(perf.length > 3 ? perf.slice(-Math.min(3, perf.length - 3)).reverse() : [])].map(x => `<div class="ins-row" data-asset="${x.a.id}"><span class="grow truncate">${esc(x.a.name)}</span><b class="${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</b>${icon('chevr', 'icon-svg i14 muted')}</div>`).join('')}</section>` : ''}`;
+  el.onclick = e => {
+    const id = e.target.closest('[data-asset]')?.dataset.asset; if (id) return openAssetDetail(id);
+    const hb = e.target.closest('#mi-chart .hit-bar'); if (hb) { insUI.m = [...el.querySelectorAll('#mi-chart .hit-bar')].indexOf(hb); insights(el); }
+  };
 }
 
 // ── Allocation ──────────────────────────────────────────────────────
@@ -89,7 +100,7 @@ function assetAlloc(el) {
   const sgn = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%';
   const tgtList = ASSET_CLASSES.filter(c => targets[c] > 0);
   el.innerHTML = `
-  <section class="panel"><div class="row between" style="margin-bottom:1rem"><h3>Target allocation</h3><button class="link small row" style="gap:.375rem" data-edit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
+  <section class="panel"><div class="row between" style="margin-bottom:1rem"><h3 class="row" style="gap:.5rem">Target allocation${S.setting('allocation_targets') === DEFAULT_SETTINGS.allocation_targets ? '<span class="chip-mini amberc">Default</span>' : ''}</h3><button class="link small row" style="gap:.375rem" data-edit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
     <div class="split tall">${tgtList.map(c => `<span style="flex:${targets[c]};background:${CLASS_COLORS[c]}" data-tip="${esc(c)} target: ${targets[c]}% · ${inr(total * targets[c] / 100)}"></span>`).join('')}</div>
     <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${tgtList.map(c => `<span class="row xs" style="gap:.375rem"><span class="sq" style="background:${CLASS_COLORS[c]}"></span><span class="muted">${esc(c)}</span><b>${targets[c]}%</b></span>`).join('')}</div>
     ${tSum !== 100 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>

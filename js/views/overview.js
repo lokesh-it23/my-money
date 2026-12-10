@@ -138,12 +138,13 @@ export function render(root) {
   <section class="card nw-card ${w.netWorth < 0 ? 'neg' : ''}">
     <div class="row between start" style="margin-bottom:.75rem"><span class="label">Net worth · ₹ INR</span><button class="as-of" data-asof>Prices as of ${snapDate}</button></div>
     <p class="big ${w.netWorth < 0 ? 'neg' : ''}">${inr(w.netWorth)}</p>
-    ${change !== null ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">${prev2 && last === snaps.at(-1) ? 'between last 2 snapshots' : 'since last snapshot'}</span></div>`
-      : '<div class="nw-change"><span class="xs muted">Take a snapshot to track change over time</span></div>'}
+    ${change !== null && Math.abs(change) > 0.5 ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">${prev2 && last === snaps.at(-1) ? 'between last 2 snapshots' : 'since last snapshot'}</span></div>`
+      : ''}
+    ${(() => { const owed = C.activeAssets().filter(a => a.asset_type === 'Loan Given').reduce((x, a) => x + C.assetValue(a), 0); return owed > 0.5 ? `<a class="owed" href="#/wealth?cls=Debt">incl. ${inr(owed)} owed to you</a>` : ''; })()}
     ${series.length > 1 ? sparkline(series, 300, 80, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) : ''}
     ${series.length > 1 ? `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` : ''}
     ${estimated ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : ''}
-    <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">View history →</a></div>
+    <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">${snaps.length ? 'View history →' : 'Take your first snapshot →'}</a></div>
   </section>
 
   <p class="label" style="margin:0 0 .5rem">Quick add</p>
@@ -156,17 +157,18 @@ export function render(root) {
 
   <section class="card month3">
     <div class="row between base" style="margin-bottom:1rem"><span class="label">This month</span><span class="pill">${esc(mLabel)}</span></div>
-    <div class="grid3">
+    ${t.income || t.spending ? `<div class="grid3">
       <div class="truncate"><span class="label">In</span><p class="val pos">${inr(t.income)}</p></div>
       <div><span class="label">Out</span><p class="val neg truncate">${inr(t.spending)}</p>${t.invested ? `<p class="xs pos" style="margin-top:.375rem">+ ${inr(t.invested)} invested</p>` : ''}</div>
-      <div class="truncate"><span class="label">Saved</span><p class="val saved">${inr(t.saved)}</p></div>
-    </div>
+      <div class="truncate"><span class="label">${t.income - t.spending >= 0 ? 'Saved' : 'Overspent'}</span><p class="val saved ${t.income - t.spending < 0 ? 'neg' : ''}">${inr(Math.abs(t.income - t.spending))}</p></div>
+    </div>` : `<div class="month-empty"><p>No income or spending logged this month.</p><div><button class="link small" data-act="income">Add income →</button><span class="muted">·</span><button class="link small" data-act="expense">Add expense →</button></div></div>`}
     ${(() => { const day = Number(C.today().slice(8)), days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
-      if (!budgetTotal) return `<a class="bud-line" href="#/money/budget" style="color:var(--muted)">No budget yet · set one →</a>`;
-      const used = t.spending / budgetTotal, pace = day / days, over = used > pace;
-      return `<div class="bud-track" data-tip="Spent ${inr(t.spending)} of ${inr(budgetTotal)} · day ${day} of ${days}"><span style="width:${Math.min(1, used) * 100}%;background:${over ? 'var(--neg)' : 'var(--brand)'}"></span><i style="left:${pace * 100}%"></i></div>
-        <a class="bud-line" href="#/money/budget" style="color:${over ? 'var(--neg)' : 'var(--brand)'}">Budget ${Math.round(used * 100)}% spent · day ${day}/${days} →</a>`; })()}
-    <div class="links"><a href="#/money/insights">Insights →</a></div>
+      if (!budgetTotal) return '';
+      const used = Math.round(t.spending / budgetTotal * 100), pace = Math.round(day / days * 100), over = used > pace + 5, under = used < pace - 5;
+      const col = over ? 'var(--neg)' : under ? 'var(--pos)' : 'var(--ink)';
+      return `<div class="bud-track" data-tip="Spent ${inr(t.spending)} of ${inr(budgetTotal)} · day ${day} of ${days}"><span style="width:${Math.max(2, Math.min(100, used))}%;background:${col}"></span><i style="left:${Math.min(100, pace)}%"></i></div>
+        <a class="bud-line" href="#/money/budget" style="color:${col}">Budget ${used}% spent · day ${day}/${days} →</a>`; })()}
+    <div class="links">${budgetTotal ? '' : '<a href="#/money/budget" class="first">Set a budget →</a>'}${S.all('Recurring').some(r => r.active) ? '<a href="#/money/settings">Recurring →</a>' : ''}<a href="#/money/insights">Insights →</a></div>
   </section>
 
   <section class="card p0">

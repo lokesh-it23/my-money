@@ -71,7 +71,7 @@ async function paidOff(l) { if (await confirmBox('It stops counting in your net 
 async function delLoan(l) { if (await confirmBox(`Delete ${l.name}? Recorded payments stay in Transactions.`)) { S.remove('Liabilities', l.id); toast('Deleted'); return true; } }
 
 // ── List ────────────────────────────────────────────────────────────
-export function renderLiabilities(el) {
+export function renderLiabilities(el, act = null) {
   const list = S.all('Liabilities');
   const active = list.filter(l => l.status !== 'closed'), closed = list.filter(l => l.status === 'closed');
   const cards = C.activeAccounts().filter(a => a.type === 'Credit card').map(a => ({ a, bal: C.accountBalance(a) })).filter(x => x.bal < 0);
@@ -80,9 +80,10 @@ export function renderLiabilities(el) {
   const rows = [...active].sort(by);
   const SORTN = { out: 'Outstanding', rate: 'Interest rate', emi: 'EMI', name: 'Name' };
   const prog = l => { const p = Number(l.principal) || 0; return p ? Math.max(0, Math.min(1, 1 - (Number(l.outstanding) || 0) / p)) : 0; };
+  const actHtml = `<button class="hbtn" data-export aria-label="Export CSV">${icon('download', 'icon-svg i16')}</button><button class="hbtn primary" data-add aria-label="Add liability">${icon('plus', 'icon-svg i16')}</button>`;
+  if (act) { act.innerHTML = actHtml; act.onclick = e => el.onclick(e); }
   el.innerHTML = `
-  <div class="row between" style="margin-bottom:.625rem"><span class="xs muted">Track your debts</span>
-    <div class="row" style="gap:.375rem"><button class="btn ghost sq-btn" data-export aria-label="Export CSV">${icon('download')}</button><button class="btn sq-btn" data-add aria-label="Add liability">${icon('plus')}</button></div></div>
+  ${act ? '' : `<div class="row" style="justify-content:flex-end;gap:.375rem;margin-bottom:.625rem">${actHtml}</div>`}
   <div class="liab-total"><span class="label">Total liabilities</span><b class="neg">${inr(total, { full: true })}</b></div>
   ${rows.length + cards.length ? `<div class="row" style="justify-content:flex-end;margin:.625rem 0"><button class="btn ghost small" data-sort>${icon('sliders', 'icon-svg i14')} ${SORTN[ui.sort]} ↓</button></div>
   <section class="liab-table"><div class="liab-head"><span>Name</span><span>Outstanding ↓</span></div>

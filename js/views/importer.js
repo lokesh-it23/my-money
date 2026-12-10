@@ -7,6 +7,10 @@ import { icon } from '../icons.js';
 
 const ui = { tab: 'assets', aMode: 'broker', update: true, broker: 'Zerodha', defCls: 'Stocks & Equity', tMode: 'bank', bank: 'HDFC Bank', preview: null };
 
+const TILE = { Zerodha: ['#387ed1', 'Z'], Groww: ['#00d09c', 'G'], INDmoney: ['#000', 'IN'], Upstox: ['#6b2fa0', 'U'], 'ICICI Direct': ['#f37021', 'I'], CDSL: ['#0b4ea2', 'C'], 'Angel One': ['#e63946', 'A'],
+  '5paisa': ['#0072bc', '5p'], Kuvera: ['#7b2ff7', 'K'], 'CAMS / KFintech': ['#1a6e8e', 'CAS'], Dhan: ['#d38c02', 'd'], 'Kotak Neo': ['#ed232a', 'K'], 'HDFC Securities': ['#004c8f', 'H'], Vested: ['#1abc9c', 'V'], 'Interactive Brokers': ['#d81b1b', 'IB'], 'Other / generic': ['#55514b', '•'],
+  'HDFC Bank': ['#004c8f', 'HDFC'], SBI: ['#22409a', 'SBI'], 'ICICI Bank': ['#f37021', 'ICICI'], 'Axis Bank': ['#97144d', 'AXIS'], 'Kotak Mahindra Bank': ['#ed232a', 'KOTAK'], 'IDFC FIRST Bank': ['#9c1d26', 'IDFC'], 'Punjab National Bank': ['#a01c2c', 'PNB'], 'Yes Bank': ['#0055a5', 'YES'] };
+const tile = n => { const [c, t] = TILE[n] || ['#55514b', n.slice(0, 1)]; return `<span class="brand-tile" style="background:${c}">${esc(t)}</span>`; };
 const BROKERS = {
   Zerodha: 'Console → Portfolio → Holdings → Download (CSV or Excel). For mutual funds use Coin → Holdings → Download.',
   Groww: 'Stocks: Profile → Reports → Holdings statement. Mutual funds: Profile → Reports → Mutual fund holdings (Excel).',
@@ -15,7 +19,13 @@ const BROKERS = {
   'ICICI Direct': 'Portfolio → Equity → Download (CSV).',
   'HDFC Securities': 'Portfolio → Holdings → Export (Excel).',
   Kuvera: 'Portfolio → ⋯ → Download holdings (CSV).',
-  'Dhan': 'Portfolio → Holdings → Download (CSV).',
+  Dhan: 'Portfolio → Holdings → Download (CSV).',
+  INDmoney: 'Investments → Stocks/Mutual funds → ⋯ → Export holdings.',
+  CDSL: 'CDSL Easiest → Statement of holdings → Download (Excel).',
+  '5paisa': 'Portfolio → Holdings → Download.',
+  'Kotak Neo': 'Portfolio → Holdings → Download (CSV).',
+  Vested: 'Portfolio → Download holdings (CSV).',
+  'Interactive Brokers': 'Reports → Statements → Activity → Open positions as CSV.',
   'CAMS / KFintech': 'Download a Consolidated Account Statement (CAS) as Excel/CSV from camsonline.com or mfcentral.com.',
   'Other / generic': 'Any CSV or Excel export with columns for name, quantity and either average price, invested or current value.',
 };
@@ -25,6 +35,9 @@ const BANKS = {
   'ICICI Bank': 'Internet banking → Bank accounts → Statement → Download as XLS.',
   'Axis Bank': 'Internet banking → Accounts → Statement → Download CSV/Excel.',
   'Kotak Mahindra Bank': 'Net banking → Statement → Download CSV.',
+  'IDFC FIRST Bank': 'Accounts → Statement → Download (Excel).',
+  'Punjab National Bank': 'Accounts → Account statement → Download (Excel).',
+  'Yes Bank': 'Accounts → Statement → Download (Excel/CSV).',
   'Other / generic': 'Any CSV or Excel statement with a date column and either amount or debit/credit columns.',
 };
 // Default class for template rows without a class column → [category, asset_type]
@@ -154,42 +167,44 @@ function addLog(kind, file, n) { const l = [{ kind, file, n, at: new Date().toIS
 
 export async function render(root) {
   window.__ASSET_TYPES ||= (await import('../schema.js')).ASSET_TYPES;
-  const seg = (items, cur, attr, cls = '') => `<div class="seg ${cls}" style="margin:0">${items.map(([k, l]) => `<button data-${attr}="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const seg = (items, cur, attr, cls = '') => `<div class="wseg ${cls}">${items.map(([k, l]) => `<button data-${attr}="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const picker = (id, list, cur) => `<div class="row" style="gap:.5rem"><span class="small" style="font-weight:500">${id === 'broker' ? 'Broker' : 'Bank'}</span><button class="brand-pick" data-pick="${id}" aria-label="Change ${id} (currently ${esc(cur)})">${tile(cur)}<span>${esc(cur)}</span>${icon('chev', 'icon-svg i14 muted')}</button></div>`;
   const drop = (hint) => `<label class="dropzone" id="dz"><svg class="icon-svg i24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg><b>Drag &amp; drop your file here</b><span class="xs muted">or click to browse · ${hint}</span><input type="file" id="file" accept=".csv,.xlsx,.xls,.txt,.pdf" hidden></label>`;
   const P = ui.preview;
   let body;
   if (ui.tab === 'assets') {
-    body = `${ui.update ? '<div class="note amber"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
-        : '<div class="note"><b>Append mode:</b> every row is added as a new asset, even if one with the same name already exists.</div>'}
-      <div style="margin:.875rem 0 .625rem">${seg([['broker', 'Import from Broker'], ['standard', 'Standard Import']], ui.aMode, 'am')}</div>
-      <div style="margin-bottom:.875rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber-seg')}</div>
-      ${ui.aMode === 'broker' ? `<section class="card"><b>Upload holdings file</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 500 rows')}</div>
+    body = `${ui.update ? '<div class="inote"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
+        : '<div class="inote plain"><b>Append mode:</b> every row is added as a new asset, even if one with the same name already exists.</div>'}
+      <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Import from Broker'], ['standard', 'Standard Import']], ui.aMode, 'am')}</div>
+      <div style="margin-bottom:1rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber')}</div>
+      ${ui.aMode === 'broker' ? `<section class="icard"><b>Upload holdings file</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 500 rows')}</div>
           <p class="xs muted" style="margin:0 0 .875rem">We work out the columns from the file, so most brokers and platforms work.</p>
-          <div class="row gap" style="border-top:1px solid var(--line);padding-top:.875rem"><span class="small">Broker</span><select id="broker" class="sel-inline">${options(Object.keys(BROKERS), ui.broker)}</select></div>
-          <details style="margin-top:.5rem"><summary class="small" style="color:var(--brand)">Where do I get this file from ${esc(ui.broker)}?</summary><p class="small muted">${esc(BROKERS[ui.broker])}</p></details></section>`
-      : `<section class="card"><b>Step 1: Download Template</b><p class="small muted">Download our CSV template with example entries, fill it in, and upload it below.</p>
-          <button class="btn ghost small" data-tpl>${icon('download', 'icon-svg i14')} Download CSV Template</button><p class="xs muted" style="margin:.625rem 0 0">Works with any asset class: Stocks &amp; Equity, Equity Funds, Gold &amp; Silver, FD &amp; RD, EPF / PPF / NPS, etc.</p></section>
-        <section class="card"><b>Step 2: Upload File</b><label class="small" style="display:block;margin:.75rem 0">Default Asset Class (for rows without a class column)<select id="defcls">${options(Object.keys(DEF_CLASS), ui.defCls)}</select></label>
+          <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', BROKERS, ui.broker)}</div>
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.broker)}?</summary><p class="small muted">${esc(BROKERS[ui.broker])}</p></details></section>`
+      : `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">Download our CSV template with example entries, fill it in, and upload it below.</p>
+          <button class="btn ghost" data-tpl>${icon('download', 'icon-svg i14')} Download CSV Template</button><p class="xs muted" style="margin:.625rem 0 0">Works with any asset class: Stocks &amp; Equity, Equity Funds, Gold &amp; Silver, FD &amp; RD, EPF / PPF / NPS, etc.</p></section>
+        <section class="icard"><b>Step 2: Upload File</b><label class="small" style="display:block;margin:.75rem 0">Default Asset Class (for rows without a class column)<select id="defcls" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(Object.keys(DEF_CLASS), ui.defCls)}</select></label>
           ${drop('.csv, .xlsx · Max 500 rows')}</section>`}`;
   } else {
-    body = `<div style="margin:.875rem 0">${seg([['bank', 'Import from Bank'], ['standard', 'Standard Import']], ui.tMode, 'tm')}</div>
-      ${ui.tMode === 'bank' ? `<section class="card"><b>Upload statement</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 2,000 rows')}</div>
+    body = `<div style="margin:0 0 1rem">${seg([['bank', 'Import from Bank'], ['standard', 'Standard Import']], ui.tMode, 'tm')}</div>
+      ${ui.tMode === 'bank' ? `<section class="icard"><b>Upload statement</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 2,000 rows')}</div>
           <p class="xs muted" style="margin:0 0 .875rem">We work out the date, narration and debit/credit columns from the file.</p>
-          <div class="row gap" style="border-top:1px solid var(--line);padding-top:.875rem"><span class="small">Bank</span><select id="bank" class="sel-inline">${options(Object.keys(BANKS), ui.bank)}</select></div>
-          <label class="small" style="display:block;margin-top:.75rem">Add entries to account<select id="tacc">${options(C.activeAccounts().map(a => [a.id, a.name]), S.all('Accounts').find(a => a.is_default)?.id || '', { blank: 'No account' })}</select></label>
-          <details style="margin-top:.5rem"><summary class="small" style="color:var(--brand)">Where do I get this file from ${esc(ui.bank)}?</summary><p class="small muted">${esc(BANKS[ui.bank])}</p></details></section>`
-      : `<section class="card"><b>Step 1: Download Template</b><p class="small muted">Columns: date, type (Expense / Income / Transfer), category, description, amount, account, tags, notes.</p>
-          <button class="btn ghost small" data-tpltx>${icon('download', 'icon-svg i14')} Download CSV Template</button></section>
-        <section class="card"><b>Step 2: Upload File</b><div style="margin-top:.75rem">${drop('.csv, .xlsx · Max 2,000 rows')}</div></section>`}`;
+          <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('bank', BANKS, ui.bank)}</div>
+          <label class="small" style="display:block;margin-top:.75rem">Add entries to account<select id="tacc" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(C.activeAccounts().map(a => [a.id, a.name]), S.all('Accounts').find(a => a.is_default)?.id || '', { blank: 'No account' })}</select></label>
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.bank)}?</summary><p class="small muted">${esc(BANKS[ui.bank])}</p></details></section>`
+      : `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">Columns: date, type (Expense / Income / Transfer), category, description, amount, account, tags, notes.</p>
+          <button class="btn ghost" data-tpltx>${icon('download', 'icon-svg i14')} Download CSV Template</button></section>
+        <section class="icard"><b>Step 2: Upload File</b><div style="margin-top:.75rem">${drop('.csv, .xlsx · Max 2,000 rows')}</div></section>`}`;
   }
   const lg = log();
   root.innerHTML = `<div style="margin-top:.75rem"><h1 style="margin:0">Import</h1><p class="page-sub">Bulk import assets, income &amp; expenses</p></div>
-    <div style="margin:.75rem 0">${seg([['assets', 'Assets'], ['tx', 'Income &amp; Expenses']], ui.tab, 'tab')}</div>
+    <div style="margin:.75rem 0 1.25rem">${seg([['assets', 'Assets'], ['tx', 'Income &amp; Expenses']], ui.tab, 'tab')}</div>
     ${P ? previewHtml(P) : body}
-    <details class="card"><summary><b>Recent imports</b></summary>${lg.length ? lg.map(x => `<div class="kv small"><span>${esc(x.file)} <span class="xs muted">· ${x.kind === 'assets' ? 'assets' : 'transactions'}</span></span><span>${x.n} rows · ${new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('') : '<p class="small muted">none yet</p>'}</details>`;
+    <details class="icard recent-imp"><summary>${icon('chevr', 'icon-svg i14')}<b class="grow">Recent imports</b>${lg.length ? '' : '<span class="xs muted">none yet</span>'}</summary>${lg.length ? lg.map(x => `<div class="kv small"><span>${esc(x.file)} <span class="xs muted">· ${x.kind === 'assets' ? 'assets' : 'transactions'}</span></span><span>${x.n} rows · ${new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('') : ''}</details>`;
 
   const go = () => render(root);
   root.onclick = e => {
+    const pk = e.target.closest('[data-pick]'); if (pk) return pickBrand(pk, pk.dataset.pick === 'broker' ? BROKERS : BANKS, pk.dataset.pick === 'broker' ? ui.broker : ui.bank, v => { ui[pk.dataset.pick] = v; go(); });
     const t = e.target.closest('[data-tab],[data-am],[data-up],[data-tm],[data-tpl],[data-tpltx],[data-cancel],[data-import],[data-all]'); if (!t) return;
     const d = t.dataset;
     if (d.tab) { ui.tab = d.tab; ui.preview = null; return go(); }
@@ -212,6 +227,23 @@ export async function render(root) {
   const dz = root.querySelector('#dz');
   if (dz) { dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = () => dz.classList.remove('over');
     dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) handle(e.dataTransfer.files[0], go); }; }
+}
+
+function pickBrand(anchor, list, cur, onPick) {
+  document.querySelector('.brand-pop')?.remove();
+  const p = document.createElement('div'); p.className = 'brand-pop';
+  p.innerHTML = `<label class="bp-search">${icon('search', 'icon-svg i14 muted')}<input placeholder="Search…" aria-label="Search"></label><div class="bp-list"></div>`;
+  const draw = q => { p.querySelector('.bp-list').innerHTML = Object.keys(list).filter(n => !q || n.toLowerCase().includes(q)).map(n => `<button data-b="${esc(n)}" class="${n === cur ? 'on' : ''}">${tile(n)}<span class="grow">${esc(n)}</span>${n === cur ? icon('check', 'icon-svg i14') : ''}</button>`).join('') || '<p class="xs muted" style="padding:.5rem">No match</p>'; };
+  draw(''); document.body.appendChild(p);
+  const r = anchor.getBoundingClientRect(), h = Math.min(360, p.offsetHeight);
+  p.style.left = Math.max(8, Math.min(innerWidth - p.offsetWidth - 8, r.left)) + 'px';
+  p.style.top = (r.top - h - 6 > 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+  const inp = p.querySelector('input'); inp.focus(); inp.oninput = () => draw(inp.value.toLowerCase());
+  const close = () => { p.remove(); document.removeEventListener('pointerdown', out, true); };
+  const out = e => { if (!p.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', out, true));
+  p.onclick = e => { const b = e.target.closest('[data-b]')?.dataset.b; if (b) { close(); onPick(b); } };
+  p.onkeydown = e => { if (e.key === 'Escape') close(); };
 }
 
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); }
@@ -242,7 +274,7 @@ function previewHtml(P) {
   const on = P.rows.filter(r => r._on).length;
   if (P.kind === 'assets') {
     const upd = P.rows.filter(r => r._on && r._match).length;
-    return `<section class="card"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+    return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
       <p class="small muted" style="margin:.25rem 0 .75rem">${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.</p>
       <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Units</span><span>Value</span></div>
       ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.name)}</span><span class="xs muted">${esc(r.asset_type)}${r._match ? ' · <b style="color:var(--amber)">updates existing</b>' : ''}</span></span>
@@ -250,7 +282,7 @@ function previewHtml(P) {
       <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${on ? '' : 'disabled'}>Import ${on} holding${on === 1 ? '' : 's'}</button></div></section>`;
   }
   const dup = P.rows.filter(r => r._dup).length, inc = P.rows.filter(r => r._on && r.type === 'Income').reduce((s, r) => s + r.amount, 0), exp = P.rows.filter(r => r._on && r.type === 'Expense').reduce((s, r) => s + r.amount, 0);
-  return `<section class="card"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+  return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
     <p class="small muted" style="margin:.25rem 0 .75rem">${P.rows.length} entries · <span class="pos">${inr(inc)} in</span> · <span class="neg">${inr(exp)} out</span>${dup ? ` · ${dup} look already imported (unticked)` : ''}. Categories are filled by your rules where they match.</p>
     <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Description</span><span>Amount</span></div>
     ${P.rows.slice(0, 300).map((t, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${t._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(t.description || t.category || t.type)}</span><span class="xs muted">${t.date}${t._dup ? ' · already imported?' : ''}</span></span>
@@ -261,17 +293,20 @@ function previewHtml(P) {
 function doImport(go) {
   const P = ui.preview, list = P.rows.filter(r => r._on);
   if (P.kind === 'assets') {
-    let added = 0, updated = 0;
-    for (const r of list) {
-      const { _on, _match, ...a } = r;
-      if (_match) { const ex = S.get('Assets', _match); S.update('Assets', _match, { units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
-      else { const row = S.add('Assets', { ...a, geography: a.currency === 'INR' ? 'India' : 'Global', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
-        S.add('Trades', { asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position' }); added++; }
-    }
-    addLog('assets', P.file, list.length); toast(`${added} added${updated ? `, ${updated} updated` : ''}`);
+    let added = 0, updated = 0; const trades = [];
+    S.bulk(() => {
+      for (const r of list) {
+        const { _on, _match, ...a } = r;
+        if (_match) { const ex = S.get('Assets', _match); S.update('Assets', _match, { units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
+        else { const row = S.add('Assets', { ...a, geography: a.currency === 'INR' ? 'India' : 'Global', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
+          trades.push({ asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position' }); added++; }
+      }
+      trades.forEach(t => S.add('Trades', t));   // after the assets, so each table goes to the sheet in one request
+    });
+    addLog('assets', P.file, list.length); toast(`${added} added${updated ? `, ${updated} updated` : ''} · saving to your sheet`);
   } else {
-    for (const r of list) { const { _on, _dup, ...t } = r; S.add('Transactions', t); }
-    addLog('tx', P.file, list.length); toast(`${list.length} entries imported`);
+    S.bulk(() => { for (const r of list) { const { _on, _dup, ...t } = r; S.add('Transactions', t); } });
+    addLog('tx', P.file, list.length); toast(`${list.length} entries imported · saving to your sheet`);
   }
   ui.preview = null; go();
 }

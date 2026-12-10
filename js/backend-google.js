@@ -76,7 +76,7 @@ export function signOut() {
 
 class AuthError extends Error { constructor() { super('Tap Sync to reconnect to Google'); this.auth = true; } }
 
-async function api(url, opts = {}) {
+async function api(url, opts = {}, attempt = 0) {
   token = savedToken();
   if (!token) throw new AuthError();
   const res = await fetch(url, {
@@ -84,6 +84,9 @@ async function api(url, opts = {}) {
     headers: { Authorization: `Bearer ${token.access_token}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...opts.headers },
   });
   if (res.status === 401) { token = null; localStorage.removeItem(TOKEN_KEY); throw new AuthError(); }
+  if ((res.status === 429 || res.status >= 500) && attempt < 4) {   // Google's per-minute limit or a hiccup: wait and retry
+    await new Promise(r => setTimeout(r, 1500 * 2 ** attempt + Math.random() * 500)); return api(url, opts, attempt + 1);
+  }
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).error.message; } catch {}
@@ -200,6 +203,7 @@ async function findRow(tab, key) {
 }
 
 export async function insert(tab, obj) { await appendRows(tab, [toRow(tab, obj)]); }
+export async function insertMany(tab, objs) { await appendRows(tab, objs.map(o => toRow(tab, o))); }
 
 export async function update(tab, key, obj) {
   const row = await findRow(tab, key);

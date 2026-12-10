@@ -148,7 +148,19 @@ function signOut() {
 }
 
 S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) render(); else renderStatus(); });
-window.addEventListener('hashchange', () => { document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu').forEach(w => w.remove()); document.body.classList.remove('no-scroll'); render(true); scrollTo(0, 0); });
+// Phone Back while a sheet, menu or panel is open closes it and keeps you on the same page (like a native app).
+let lastUrl = location.href;
+window.addEventListener('hashchange', e => {
+  const open = [...document.querySelectorAll('.sheet-wrap.open')], pops = document.querySelectorAll('.notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop');
+  if (open.length || pops.length) {
+    if (open.length) open.at(-1).querySelector('[data-close]')?.click(); else pops.forEach(p => p.remove());
+    history.pushState(null, '', e.oldURL || lastUrl);     // undo the navigation: stay where we were
+    return;
+  }
+  lastUrl = location.href;
+  document.querySelectorAll('.sheet-wrap').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
+  render(); scrollTo(0, 0);
+});
 window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap')) render(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.getBackend()) return;

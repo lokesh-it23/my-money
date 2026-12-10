@@ -107,6 +107,7 @@ export async function connect() {
 }
 export async function loadAll() { return structuredClone(db); }
 export async function insert(tab, obj) { db[tab].push(structuredClone(obj)); persist(); }
+export async function insertMany(tab, objs) { for (const o of objs) db[tab].push(structuredClone(o)); persist(); }
 export async function update(tab, key, obj) {
   const k = keyOf(tab); const i = db[tab].findIndex(r => String(r[k]) === String(key));
   if (i < 0) db[tab].push(structuredClone(obj)); else db[tab][i] = structuredClone(obj);

@@ -78,11 +78,19 @@ function applyLocal(op) {
   else list.push(normalize(op.tab, op.obj));
 }
 
+let bulkOps = null;
 function enqueue(op) {
-  applyLocal(op); saveCache();
+  applyLocal(op);
+  if (bulkOps) { bulkOps.push(op); return; }
+  saveCache();
   writeQueue([...readQueue(), op]);
   emit();
   flush();
+}
+/** Run many add/update/remove calls as one change: one save, one re-render, and inserts sent to the sheet in batches. */
+export function bulk(fn) {
+  bulkOps = [];
+  try { fn(); } finally { const ops = bulkOps; bulkOps = null; if (ops.length) { saveCache(); writeQueue([...readQueue(), ...ops]); emit(); flush(); } }
 }
 
 export function add(tab, obj) {
@@ -115,10 +123,15 @@ export function flush() {
       const op = q[0];
       status.state = 'saving'; emit();
       try {
-        if (op.op === 'insert') await backend.insert(op.tab, op.obj);
+        let n = 1;
+        if (op.op === 'insert' && backend.insertMany) {   // consecutive inserts into the same tab go in one request
+          while (n < q.length && n < 500 && q[n].op === 'insert' && q[n].tab === op.tab) n++;
+          if (n > 1) await backend.insertMany(op.tab, q.slice(0, n).map(x => x.obj)); else await backend.insert(op.tab, op.obj);
+        }
+        else if (op.op === 'insert') await backend.insert(op.tab, op.obj);
         else if (op.op === 'update') await backend.update(op.tab, op.key, op.obj);
         else await backend.remove(op.tab, op.key);
-        q = readQueue().slice(1); writeQueue(q);
+        q = readQueue().slice(n); writeQueue(q);
         status.state = q.length ? 'saving' : 'synced'; status.error = null; status.lastSync = new Date();
       } catch (e) {
         status.state = e.auth ? 'auth' : navigator.onLine ? 'error' : 'offline'; status.error = e.message;

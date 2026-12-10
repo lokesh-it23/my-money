@@ -45,16 +45,16 @@ export function toast(msg, kind = '') {
 }
 
 /** Bottom sheet (mobile-style modal). Returns { el, close }. */
-export function sheet(title, bodyHtml, { onMount } = {}) {
+export function sheet(title, bodyHtml, { onMount, center = false, sub = '' } = {}) {
   const wrap = document.createElement('div');
-  wrap.className = 'sheet-wrap';
+  wrap.className = 'sheet-wrap' + (center ? ' center' : '');
   wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <div class="sheet-head"><h2>${esc(title)}</h2><button class="icon-btn" data-close aria-label="Close"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+    <div class="sheet-head"><h2>${esc(title)}</h2>${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}<button class="icon-btn" data-close aria-label="Close"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div class="sheet-body">${bodyHtml}</div></div>`;
   document.body.appendChild(wrap);
   document.body.classList.add('no-scroll');
   const close = () => { wrap.classList.remove('open'); document.body.classList.remove('no-scroll'); setTimeout(() => { wrap.remove(); window.dispatchEvent(new Event('mm:sheetclosed')); }, 250); };
-  wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-close]')) close(); });
+  wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-close]') || e.target.closest('a[href^="#"]')) close(); });
   const onKey = e => { if (e.key === 'Escape' && document.body.contains(wrap)) { close(); document.removeEventListener('keydown', onKey); } };
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => wrap.classList.add('open'));
@@ -64,8 +64,8 @@ export function sheet(title, bodyHtml, { onMount } = {}) {
 
 export function confirmBox(message, okLabel = 'Delete') {
   return new Promise(resolve => {
-    const { el, close } = sheet('Are you sure?', `<p class="muted">${esc(message)}</p>
-      <div class="row gap"><button class="btn ghost grow" data-close>Cancel</button><button class="btn danger grow" id="cf-ok">${esc(okLabel)}</button></div>`);
+    const { el, close } = sheet('Are you sure?', `<p class="muted center" style="margin-top:0">${esc(message)}</p>
+      <div class="dlg-actions"><button class="btn ${okLabel === 'Delete' ? 'danger' : ''} full" id="cf-ok">${esc(okLabel)}</button><button class="btn ghost full" data-close>Cancel</button></div>`, { center: true });
     el.querySelector('#cf-ok').onclick = () => { resolve(true); close(); };
     el.addEventListener('click', e => { if (e.target.closest('[data-close]') || e.target === el) resolve(false); });
   });
@@ -132,12 +132,12 @@ export function stackChart(bars, { h = 170, fmt = v => inr(v), every = 1 } = {})
     ${[0, 0.5, 1].map(f => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/><text x="${pad.l - 6}" y="${y(max * f) + 4}" text-anchor="end" class="axis">${esc(fmt(max * f))}</text>`).join('')}
     ${bars.map((b, i) => { let acc = 0; return `<rect class="hit-bar" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${h - pad.t - pad.b}" fill="transparent" data-tip="${esc(b.label)}: ${esc(b.parts.map(p => `${p.name} ${fmt(p.value)}`).join(' · '))}" data-dot="${pad.l + i * bw + bw / 2},${y(tot(b))}"/>
       ${b.parts.map(p => { const y0 = y(acc), y1 = y(acc += p.value); return `<rect x="${pad.l + i * bw + bw * 0.12}" y="${y1}" width="${bw * 0.76}" height="${Math.max(0, y0 - y1)}" fill="${p.color}" pointer-events="none"/>`; }).join('')}
-      ${i % every === 0 || i === bars.length - 1 ? `<text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>` : ''}`; }).join('')}
+      ${(bars.length - 1 - i) % every === 0 ? `<text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>` : ''}`; }).join('')}
   </svg>`;
 }
 
 /** Column chart. bars: [{label, value}] */
-export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr(v) } = {}) {
+export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr(v), every = 1, thin = .64 } = {}) {
   const w = 360, pad = { l: 44, r: 4, t: 8, b: 20 };
   const max = Math.max(1, ...bars.map(b => b.value));
   const bw = (w - pad.l - pad.r) / bars.length;
@@ -145,8 +145,8 @@ export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr
   return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Bar chart">
     ${[0, 0.5, 1].map(f => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/><text x="${pad.l - 6}" y="${y(max * f) + 4}" text-anchor="end" class="axis">${esc(fmt(max * f))}</text>`).join('')}
     ${bars.map((b, i) => `<rect class="hit-bar" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${h - pad.t - pad.b}" fill="transparent" data-tip="${esc(b.label)}: ${esc(fmt(b.value))}" data-dot="${pad.l + i * bw + bw / 2},${y(b.value)}"/>
-      <rect class="bar-rect" x="${pad.l + i * bw + bw * 0.18}" y="${y(b.value)}" width="${bw * 0.64}" height="${Math.max(0, h - pad.b - y(b.value))}" rx="3" fill="${b.color || color}" pointer-events="none"/>
-      <text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>`).join('')}
+      <rect class="bar-rect" x="${pad.l + i * bw + bw * (1 - thin) / 2}" y="${y(b.value)}" width="${bw * thin}" height="${Math.max(0, h - pad.b - y(b.value))}" rx="2" fill="${b.color || color}" pointer-events="none"/>
+      ${(bars.length - 1 - i) % every === 0 ? `<text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>` : ''}`).join('')}
   </svg>`;
 }
 
@@ -271,7 +271,7 @@ export function checklist(anchor, title, items, selected, onChange) {
 export function menu(anchor, items) {
   document.querySelector('.pop-menu')?.remove();
   const m = document.createElement('div'); m.className = 'pop-menu';
-  m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : `<button data-i="${i}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${it.icon || ''}<span>${esc(it.label)}</span></button>`).join('');
+  m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : `<button data-i="${i}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${it.icon || ''}<span>${esc(it.label)}</span>${it.right ? `<span class="ml-auto pm-right">${it.right}</span>` : ''}</button>`).join('');
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';

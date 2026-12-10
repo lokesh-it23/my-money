@@ -338,67 +338,140 @@ function dividendForm(a) {
   } });
 }
 
-const state = { cls: 'All', q: '', view: 'grid', sort: 'value', search: false, shut: new Set() };
-const SORTS = [['value', 'Current value'], ['gain', 'Gain %'], ['invested', 'Invested'], ['name', 'Name']];
+const state = { cls: null, q: '', view: localStorage.getItem('mm_aview') || 'table', sort: 'value-d', search: false, open: new Set(), sel: new Set(), group: localStorage.getItem('mm_agroup') !== '0' };
+const SORTS = [['value-d', 'Value: high → low'], ['value-a', 'Value: low → high'], ['gain-d', 'Gain %: high → low'], ['gain-a', 'Gain %: low → high'], ['invested-d', 'Invested: high → low'], ['name-a', 'Name: A → Z'], ['region-a', 'Region: A → Z']];
 function sorted(list) {
   const g = a => { const i = C.assetInvested(a); return i ? (C.assetValue(a) - i) / i : 0; };
-  const by = { value: (x, y) => C.assetValue(y) - C.assetValue(x), gain: (x, y) => g(y) - g(x), invested: (x, y) => C.assetInvested(y) - C.assetInvested(x), name: (x, y) => x.name.localeCompare(y.name) }[state.sort];
+  const by = { 'value-d': (x, y) => C.assetValue(y) - C.assetValue(x), 'value-a': (x, y) => C.assetValue(x) - C.assetValue(y), 'gain-d': (x, y) => g(y) - g(x), 'gain-a': (x, y) => g(x) - g(y),
+    'invested-d': (x, y) => C.assetInvested(y) - C.assetInvested(x), 'name-a': (x, y) => x.name.localeCompare(y.name), 'region-a': (x, y) => (x.geography || '').localeCompare(y.geography || '') || x.name.localeCompare(y.name) }[state.sort];
   return [...list].sort(by);
 }
+/** Header actions for the Assets tab (rendered into the Wealth page header). */
+export function assetsHeader(head, el) {
+  head.innerHTML = state.search
+    ? `<label class="hsearch">${icon('search', 'icon-svg i14 muted')}<input type="search" placeholder="Search..." value="${esc(state.q)}" aria-label="Search holdings"></label><button class="icon-btn" data-hsx aria-label="Close search">${icon('x')}</button>`
+    : `<button class="hbtn" data-search aria-label="Search">${icon('search', 'icon-svg i16')}</button>
+      <div class="vtoggle"><button data-view="grid" class="${state.view === 'grid' ? 'on' : ''}" aria-label="Grouped view">${lucide('layout-grid', 'icon-svg i16')}</button><button data-view="table" class="${state.view === 'table' ? 'on' : ''}" aria-label="List view">${lucide('table-2', 'icon-svg i16')}</button></div>
+      <button class="hbtn" data-akebab aria-label="More">${icon('more', 'icon-svg i16')}</button><button class="hbtn primary" data-add aria-label="Add asset">${icon('plus', 'icon-svg i16')}</button>`;
+  head.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.view) { state.view = b.dataset.view; localStorage.setItem('mm_aview', state.view); assetsHeader(head, el); return renderAssets(el); }
+    if (b.hasAttribute('data-search')) { state.search = true; assetsHeader(head, el); return head.querySelector('input').focus(); }
+    if (b.hasAttribute('data-hsx')) { state.search = false; state.q = ''; assetsHeader(head, el); return renderAssets(el); }
+    if (b.hasAttribute('data-add')) return openAddPicker('asset');
+    if (b.hasAttribute('data-akebab')) return menu(b, [
+      { label: 'Group same ticker', icon: lucide('layers', 'icon-svg') || icon('sliders'), right: state.group ? icon('check') : '', onClick: () => { state.group = !state.group; localStorage.setItem('mm_agroup', state.group ? '1' : '0'); renderAssets(el); } }, '-',
+      { label: 'Export CSV', icon: icon('download'), onClick: () => exportAssets(S.all('Assets').filter(a => a.status !== 'closed')) },
+      { label: 'Import', icon: icon('up'), onClick: () => { location.hash = '#/more/import'; } },
+      { label: 'Refresh live prices', icon: lucide('refresh-cw'), onClick: async () => { toast('Updating prices…'); const r = await PX.refreshAll({ force: true }); toast(`${r.updated} price${r.updated === 1 ? '' : 's'} updated${r.stocksSkipped ? ` · ${r.stocksSkipped} stock${r.stocksSkipped === 1 ? '' : 's'} need Google sign-in` : ''}`); } }]);
+  };
+  const inp = head.querySelector('input');
+  if (inp) { inp.oninput = () => { state.q = inp.value; renderAssets(el); }; inp.onkeydown = e => { if (e.key === 'Escape') head.querySelector('[data-hsx]').click(); }; }
+}
+
 export function renderAssets(el, cls) {
-  if (cls) { state.cls = cls; history.replaceState(null, '', '#/wealth'); }
+  if (cls) { state.cls = new Set([cls]); state.view = 'grid'; state.open.add(cls); history.replaceState(null, '', '#/wealth'); }
   const list = S.all('Assets');
   const active = list.filter(a => a.status !== 'closed'), closed = list.filter(a => a.status === 'closed');
   const classes = [...new Set(active.map(a => a.category))];
   const q = state.q.toLowerCase();
-  const shown = sorted(active.filter(a => (state.cls === 'All' || a.category === state.cls) && (!q || `${a.name} ${a.asset_type} ${a.tags}`.toLowerCase().includes(q))));
-  const total = shown.reduce((s, a) => s + C.assetValue(a), 0), inv = shown.reduce((s, a) => s + C.assetInvested(a), 0);
+  let shown = sorted(active.filter(a => (!state.cls || state.cls.has(a.category)) && (!q || `${a.name} ${a.asset_type} ${a.tags} ${a.ticker}`.toLowerCase().includes(q))));
+  if (state.group) {   // merge holdings of the same instrument (e.g. the same fund in two folios)
+    const m = new Map(); const out = [];
+    for (const a of shown) { const k = a.ticker ? `${a.ticker}|${a.currency}` : null; if (k && m.has(k)) m.get(k).ids.push(a.id); else { const r = { ...a, ids: [a.id] }; if (k) m.set(k, r); out.push(r); } }
+    shown = out;
+  }
+  const val = a => (a.ids || [a.id]).reduce((x, id) => x + C.assetValue(S.get('Assets', id)), 0), inv = a => (a.ids || [a.id]).reduce((x, id) => x + C.assetInvested(S.get('Assets', id)), 0);
+  const total = shown.reduce((x, a) => x + val(a), 0), invT = shown.reduce((x, a) => x + inv(a), 0);
+  for (const id of [...state.sel]) if (!active.some(a => a.id === id)) state.sel.delete(id);
+  const pctTxt = (v, i) => i ? `${v - i >= 0 ? '+' : ''}${pct((v - i) / i, 1)}` : '0.0%';
+  const chk = a => `<input type="checkbox" class="a-check" data-check="${(a.ids || [a.id]).join(',')}" ${(a.ids || [a.id]).every(id => state.sel.has(id)) ? 'checked' : ''} aria-label="Select ${esc(a.name)}">`;
   const groups = {}; shown.forEach(a => (groups[a.category] ||= []).push(a));
-  const gl = (v, i) => `<span class="xs ${v - i >= 0 ? 'pos' : 'neg'}">${i ? `${v - i >= 0 ? '+' : ''}${pct((v - i) / i, 1)}` : ''}</span>`;
-  const row = a => { const v = C.assetValue(a), i = C.assetInvested(a), loan = a.asset_type === 'Loan Given';
-    return `<div class="acc-row" data-asset="${a.id}" style="--c:${CLASS_COLORS[a.category] || '#999'}"><div class="grow"><b class="truncate" style="display:block">${esc(a.name)}</b><span class="xs muted">${esc(a.asset_type)}${a.currency && a.currency !== 'INR' ? ' · ' + esc(a.currency) : ''}${loan && a.counterparty ? ' · ' + esc(a.counterparty) : ''}</span></div>
-      <div style="text-align:right"><b style="display:block">${inr(v)}</b>${loan ? `<span class="xs muted">${pct(i ? 1 - v / i : 0)} repaid</span>` : gl(v, i)}</div>
-      <button class="icon-btn" data-amenu="${a.id}" aria-label="More">${icon('more')}</button></div>`; };
   el.innerHTML = `
-  <div class="row between" style="margin-bottom:.5rem"><span class="xs muted">${active.length} asset${active.length === 1 ? '' : 's'}</span>
-    <div class="row" style="gap:.375rem"><button class="btn ghost sq-btn" data-search aria-label="Search">${icon('search')}</button>
-      <div class="seg small" style="margin:0;padding:.1875rem"><button data-view="grid" class="${state.view === 'grid' ? 'on' : ''}" aria-label="Grouped view">▦</button><button data-view="table" class="${state.view === 'table' ? 'on' : ''}" aria-label="Table view">☰</button></div>
-      <button class="btn ghost sq-btn" data-akebab aria-label="More">${icon('more')}</button><button class="btn sq-btn" data-add aria-label="Add asset">${icon('plus')}</button></div></div>
-  ${state.search || state.q ? `<input class="search full-search" type="search" placeholder="Search holdings…" value="${esc(state.q)}" aria-label="Search holdings" style="margin:0 0 .75rem">` : ''}
-  <section class="card"><div class="grid2"><div><span class="label">Invested</span><p style="font-weight:600;margin-top:.25rem">${inr(inv, { full: true })}</p></div><div><span class="label">Current value</span><p style="font-weight:600;margin-top:.25rem">${inr(total, { full: true })}</p></div></div>
-    <span class="label" style="display:block;margin-top:.875rem">P&amp;L</span><p class="${total - inv >= 0 ? 'pos' : 'neg'}" style="font-size:1.125rem;font-weight:600;margin-top:.25rem">${inr(total - inv, { sign: true, full: true })} <span class="xs">${inv ? (total - inv >= 0 ? '+' : '') + pct((total - inv) / inv, 1) : ''}</span></p></section>
-  <div class="row between" style="margin-bottom:.5rem"><button class="btn ghost small ${state.cls !== 'All' ? 'on-f' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${state.cls !== 'All' ? ' · ' + esc(state.cls) : ''}</button>
-    <button class="btn ghost small" data-sort>${lucide('arrow-up-down', 'icon-svg i14')} ${SORTS.find(x => x[0] === state.sort)[1]}</button></div>
+  <section class="card a-sum"><div class="grid2"><div><span class="label">Invested</span><p>${inr(invT, { full: true })}</p></div><div><span class="label">Current value</span><p>${inr(total, { full: true })}</p></div></div>
+    <span class="label" style="display:block;margin-top:.875rem">P&amp;L</span><p class="big-pl ${total - invT >= 0 ? 'pos' : 'neg'}">${inr(total - invT, { sign: true, full: true })} <span class="xs">${invT ? pctTxt(total, invT) : ''}</span></p></section>
+  <div class="row between" style="margin:.75rem 0"><button class="fbtn ${state.cls ? 'on' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${state.cls ? ` · ${state.cls.size}` : ''}</button>
+    <button class="hbtn plain" data-sort aria-label="Sort">${lucide('arrow-up-down', 'icon-svg i16')}</button></div>
   ${!shown.length && list.length ? '<section class="card center"><p class="muted">No holdings match.</p></section>' : ''}
-  ${state.view === 'table' && shown.length ? `<section class="card p0"><div class="tbl-head"><span>Name</span><span>Cur. val ↓</span></div>${shown.map(a => { const v = C.assetValue(a), i = C.assetInvested(a);
-      return `<div class="tx-row" data-asset="${a.id}"><div class="grow truncate">${esc(a.name)}</div><div style="text-align:right"><b>${inr(v, { full: true })}</b><br><span class="xs ${v - i >= 0 ? 'pos' : 'neg'}">${inr(v - i, { sign: true, full: true })} ${i ? `(${pct((v - i) / i, 1)})` : ''}</span></div></div>`; }).join('')}
-      <p class="xs muted" style="text-align:right;padding:.625rem 1rem">${shown.length} asset${shown.length === 1 ? '' : 's'}</p></section>`
-  : Object.entries(groups).sort((x, y) => y[1].reduce((s, a) => s + C.assetValue(a), 0) - x[1].reduce((s, a) => s + C.assetValue(a), 0)).map(([cat, items]) => {
-      const v = items.reduce((s, a) => s + C.assetValue(a), 0), i = items.reduce((s, a) => s + C.assetInvested(a), 0), shut = state.shut.has(cat);
-      return `<section class="sec ${shut ? 'closed' : ''}"><button class="sec-head" data-grp="${esc(cat)}">${icon('chev', 'icon-svg i16 chev')}<span class="tt-ic" style="width:1.75rem;height:1.75rem;color:${CLASS_COLORS[cat]};background:color-mix(in srgb, ${CLASS_COLORS[cat] || '#999'} 13%, var(--card))">${lucide(CLASS_ICON[cat] || 'circle-dashed')}</span>
-        <span class="t">${esc(cat)}</span><span class="count">${items.length}</span><span class="ml-auto" style="text-align:right"><b>${inr(v)}</b> ${gl(v, i)}</span></button>
-        <div class="sec-body acc-list">${items.map(row).join('')}</div></section>`; }).join('')}
+  ${state.view === 'table' && shown.length ? `<section class="a-table"><div class="a-thead"><input type="checkbox" data-checkall ${shown.every(a => (a.ids || [a.id]).every(id => state.sel.has(id))) ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Cur. val ${icon('down', 'icon-svg i12')}</span></div>
+      ${shown.map(a => { const v = val(a), i = inv(a);
+        return `<div class="a-trow" data-asset="${a.id}">${chk(a)}<span class="grow a-name">${esc(a.name)}${a.ids?.length > 1 ? ` <span class="cnt">${a.ids.length}</span>` : ''}</span><span class="a-val"><b>${inr(v, { full: true })}</b><span class="xs ${v - i >= 0 ? 'pos' : 'neg'}">${inr(v - i, { sign: true, full: true })} (${pctTxt(v, i)})</span></span></div>`; }).join('')}
+      <div class="a-tfoot">${shown.length} asset${shown.length === 1 ? '' : 's'}</div></section>`
+  : Object.entries(groups).sort((x, y) => y[1].reduce((s2, a) => s2 + val(a), 0) - x[1].reduce((s2, a) => s2 + val(a), 0)).map(([cat, items]) => {
+      const v = items.reduce((s2, a) => s2 + val(a), 0), i = items.reduce((s2, a) => s2 + inv(a), 0), op = state.open.has(cat);
+      return `<section class="a-grp ${op ? 'open' : ''}"><button class="a-ghead" data-grp="${esc(cat)}">${icon('chev', 'icon-svg i16 chev')}<span class="tt-ic" style="color:${CLASS_COLORS[cat]};background:color-mix(in srgb, ${CLASS_COLORS[cat] || '#999'} 13%, var(--card))">${lucide(CLASS_ICON[cat] || 'circle-dashed')}</span>
+        <span class="t">${esc(cat)}</span><span class="count">${items.length}</span><b class="ml-auto">${inr(v)}</b><span class="g ${v - i >= 0 ? 'pos' : 'neg'}">${icon(v - i >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')} ${pctTxt(v, i)}</span></button>
+        ${op ? `<div class="a-gbody">${items.map(a => { const av = val(a), ai = inv(a), loan = a.asset_type === 'Loan Given';
+          return `<div class="a-grow" data-asset="${a.id}">${chk(a)}<div class="grow" style="min-width:0"><span class="a-name">${esc(a.name)}</span><span class="xs muted" style="display:block">${esc(a.asset_type)}${a.currency && a.currency !== 'INR' ? ' · ' + esc(a.currency) : ''}${loan && a.counterparty ? ' · ' + esc(a.counterparty) : ''}</span></div>
+            <span class="a-val"><b>${inr(av)}</b><span class="xs ${loan ? 'muted' : av - ai >= 0 ? 'pos' : 'neg'}">${loan ? pct(ai ? 1 - av / ai : 0) + ' repaid' : pctTxt(av, ai)}</span></span><button class="icon-btn" data-amenu="${a.id}" aria-label="More">${icon('more')}</button></div>`; }).join('')}</div>` : ''}</section>`; }).join('')}
   ${!list.length ? `<section class="card center"><p class="big-icon">📈</p><b>Add your first asset</b><p class="muted">Investments, savings, property, gold, crypto. Anything you own counts toward your net worth.</p><button class="btn" data-add>Add asset</button></section>` : ''}
-  ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Past holdings</p><section class="card p0">${closed.map(a => `<div class="tx-row" data-asset="${a.id}"><div class="grow muted">${esc(a.name)}</div><span class="${a.realized_gain >= 0 ? 'pos' : 'neg'} small">${inr(a.realized_gain, { sign: true })}</span></div>`).join('')}</section>` : ''}`;
+  ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Past holdings</p><section class="a-table">${closed.map(a => `<div class="a-trow" data-asset="${a.id}"><span class="grow muted a-name">${esc(a.name)}</span><span class="${a.realized_gain >= 0 ? 'pos' : 'neg'} small">${inr(a.realized_gain, { sign: true })} realised</span></div>`).join('')}</section>` : ''}
+  ${state.sel.size ? `<div class="bulk-bar abulk"><span class="small" style="font-weight:500">${state.sel.size} selected</span><button class="hbtn" data-btag aria-label="Add tags">${lucide('tag', 'icon-svg i16')}</button><button class="hbtn" data-bcls aria-label="Change asset class">${lucide('layout-grid', 'icon-svg i16')}</button>
+    <button class="hbtn" data-bmore aria-label="More actions">${icon('more', 'icon-svg i16')}</button><button class="hbtn danger" data-bdel aria-label="Delete selected">${lucide('trash-2', 'icon-svg i16')}</button><button class="icon-btn" data-bclear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
   el.onclick = async e => {
+    const ck = e.target.closest('[data-check]');
+    if (ck) { ck.dataset.check.split(',').forEach(id => ck.checked ? state.sel.add(id) : state.sel.delete(id)); return renderAssets(el); }
+    if (e.target.closest('[data-checkall]')) { const ids = shown.flatMap(a => a.ids || [a.id]); const all = ids.every(id => state.sel.has(id)); ids.forEach(id => all ? state.sel.delete(id) : state.sel.add(id)); return renderAssets(el); }
     const b = e.target.closest('button');
-    if (b?.dataset.view) { state.view = b.dataset.view; return renderAssets(el); }
-    if (b?.hasAttribute('data-search')) { state.search = !state.search; if (!state.search) state.q = ''; renderAssets(el); return el.querySelector('.full-search')?.focus(); }
     if (b?.hasAttribute('data-add')) return openAddPicker('asset');
-    if (b?.dataset.grp) { state.shut.has(b.dataset.grp) ? state.shut.delete(b.dataset.grp) : state.shut.add(b.dataset.grp); return renderAssets(el); }
+    if (b?.dataset.grp) { state.open.has(b.dataset.grp) ? state.open.delete(b.dataset.grp) : state.open.add(b.dataset.grp); return renderAssets(el); }
     if (b?.hasAttribute('data-sort')) return menu(b, SORTS.map(([k, l]) => ({ label: l, icon: state.sort === k ? icon('check') : '<span style="width:1rem"></span>', onClick: () => { state.sort = k; renderAssets(el); } })));
-    if (b?.hasAttribute('data-filters')) return sheet('Filters', `<p class="micro">Category</p><div class="radio-list" style="margin-top:.5rem">${['All', ...classes].map(c => `<label class="frow" style="border:0;min-height:2.5rem;padding:0"><span>${esc(c)}</span><span class="row gap"><span class="xs muted">${c === 'All' ? active.length : active.filter(a => a.category === c).length}</span><input type="radio" name="fc" value="${esc(c)}" ${state.cls === c ? 'checked' : ''}></span></label>`).join('')}</div>`,
-      { onMount(m, close) { m.onchange = ev => { state.cls = ev.target.value; close(); renderAssets(el); }; } });
-    if (b?.hasAttribute('data-akebab')) return menu(b, [{ label: 'Refresh live prices', icon: lucide('refresh-cw'), onClick: async () => { toast('Updating prices…'); const r = await PX.refreshAll({ force: true }); toast(`${r.updated} price${r.updated === 1 ? '' : 's'} updated${r.stocksSkipped ? ` · ${r.stocksSkipped} stock${r.stocksSkipped === 1 ? '' : 's'} need Google sign-in` : ''}`); } },
-      { label: 'Export CSV', icon: icon('download'), onClick: () => exportAssets(shown) }]);
-    const mm = e.target.closest('[data-amenu]'); if (mm) { const a = S.get('Assets', mm.dataset.amenu);
-      return menu(mm, [{ label: 'View details', icon: icon('eye'), onClick: () => openAssetDetail(a.id) }, { label: 'Edit', icon: icon('pencil'), onClick: () => openAssetForm(a) },
-        ...(a.asset_type === 'Loan Given' ? [] : [{ label: 'Buy more', icon: icon('plus'), onClick: () => tradeForm(a, 'buy') }, { label: 'Sell', icon: icon('up'), onClick: () => tradeForm(a, 'sell') }]), '-',
-        { label: 'Delete', icon: icon('x'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}?`)) S.remove('Assets', a.id); } }]); }
-    const id = e.target.closest('[data-asset]')?.dataset.asset; if (id) openAssetDetail(id);
+    if (b?.hasAttribute('data-filters')) return filterSheet(active, classes, el);
+    if (b?.hasAttribute('data-bclear')) { state.sel.clear(); return renderAssets(el); }
+    if (b?.hasAttribute('data-bdel')) { const n = state.sel.size; if (await confirmBox(`Delete ${n} asset${n === 1 ? '' : 's'}? Their trades go too. This can't be undone.`)) { S.bulk(() => state.sel.forEach(id => { S.all('Trades').filter(t => t.asset_id === id).forEach(t => S.remove('Trades', t.id)); S.remove('Assets', id); })); state.sel.clear(); toast(`${n} deleted`); } return; }
+    if (b?.hasAttribute('data-btag')) return bulkTags(el);
+    if (b?.hasAttribute('data-bcls')) return bulkClass(el);
+    if (b?.hasAttribute('data-bmore')) return menu(b, [{ label: 'Set geography', icon: lucide('circle-dashed'), onClick: () => bulkGeo(el) }, { label: 'Assign account', icon: lucide('landmark'), onClick: () => bulkAccount(el) }]);
+    const mm = e.target.closest('[data-amenu]'); if (mm) { const a = S.get('Assets', mm.dataset.amenu), loan = a.asset_type === 'Loan Given';
+      return menu(mm, [{ label: loan ? 'Lend more' : 'Buy', icon: icon('plus'), onClick: () => tradeForm(a, 'buy') }, { label: loan ? 'Record repayment' : 'Sell', icon: '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>', onClick: () => tradeForm(a, 'sell') },
+        ...(loan ? [] : [{ label: 'Dividend', icon: lucide('coins'), onClick: () => dividendForm(a) }]), '-',
+        { label: 'Edit', icon: icon('pencil'), onClick: () => openAssetForm(a) },
+        { label: 'Delete', icon: lucide('trash-2'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}? Its trades go too; linked transactions stay.`)) { S.all('Trades').filter(t => t.asset_id === a.id).forEach(t => S.remove('Trades', t.id)); S.remove('Assets', a.id); } } }]); }
+    const id = e.target.closest('[data-asset]')?.dataset.asset; if (id && !e.target.closest('input')) openAssetDetail(id);
   };
-  const s = el.querySelector('.full-search');
-  if (s) s.oninput = () => { state.q = s.value; const p = s.selectionStart; renderAssets(el); const n = el.querySelector('.full-search'); n.focus(); n.setSelectionRange(p, p); };
+}
+function filterSheet(active, classes, el) {
+  const sel = new Set(state.cls || classes);
+  sheet('Filters', `<p class="micro">Category</p><div class="fl-list">${[['__all', 'All', active.length], ...classes.map(c => [c, c, active.filter(a => a.category === c).length])].map(([k, l, n]) =>
+    `<label class="fl-row ${(k === '__all' ? sel.size === classes.length : sel.has(k) && sel.size !== classes.length) ? 'on' : ''}"><input type="checkbox" value="${esc(k)}" ${k === '__all' ? (sel.size === classes.length ? 'checked' : '') : sel.has(k) && sel.size !== classes.length ? 'checked' : ''}><span class="grow">${esc(l)}</span>${k === '__all' ? '' : `<span class="xs muted">${n}</span>`}</label>`).join('')}</div>`,
+  { onMount(m) { m.onchange = ev => { const v = ev.target.value;
+      if (v === '__all') state.cls = null;
+      else { const cur = new Set(state.cls && state.cls.size !== classes.length ? state.cls : []); ev.target.checked ? cur.add(v) : cur.delete(v); state.cls = cur.size && cur.size !== classes.length ? cur : null; }
+      renderAssets(el); m.querySelector('[data-close]').click(); filterSheet(active, classes, el); }; } });
+}
+function bulkTags(el) {
+  const n = state.sel.size;
+  sheet('Add tags', `<form id="bt"><input class="search" name="t" placeholder="Type a tag and press Enter..." style="width:100%"><p class="xs muted">Press Enter or comma to add · spaces become hyphens</p><div class="chip-wrap" id="bt-c" style="margin:.5rem 0"></div>
+    <div class="dlg-actions"><button class="btn full" id="bt-go" disabled>Add Tags</button><button type="button" class="btn ghost full" data-close>Cancel</button></div></form>`, { center: true, sub: `Add tags to ${n} selected asset${n === 1 ? '' : 's'}. Existing tags are preserved.`, onMount(m, close) {
+    const tags = new Set(), f = m.querySelector('#bt');
+    const draw = () => { m.querySelector('#bt-c').innerHTML = [...tags].map(t => `<span class="chip on">${esc(t)} <button type="button" class="mini" data-rt="${esc(t)}">×</button></span>`).join(''); m.querySelector('#bt-go').disabled = !tags.size; };
+    f.t.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); const v = f.t.value.trim().replace(/\s+/g, '-'); if (v) tags.add(v); f.t.value = ''; draw(); } };
+    m.addEventListener('click', e => { const r = e.target.closest('[data-rt]')?.dataset.rt; if (r) { tags.delete(r); draw(); } });
+    f.onsubmit = e => { e.preventDefault(); const v = f.t.value.trim().replace(/\s+/g, '-'); if (v) tags.add(v); if (!tags.size) return;
+      S.bulk(() => state.sel.forEach(id => { const a = S.get('Assets', id); const cur = new Set(String(a.tags || '').split(',').map(x => x.trim()).filter(Boolean)); tags.forEach(t => cur.add(t)); S.update('Assets', id, { tags: [...cur].join(', ') }); }));
+      close(); toast('Tags added'); };
+  } });
+}
+function bulkClass(el) {
+  const n = state.sel.size; let pick = null;
+  const all = Object.entries(ASSET_TYPES).flatMap(([c, ts]) => ts.map(t => [c, t]));
+  sheet('Change asset class', `<label class="bp-search">${icon('search', 'icon-svg i14 muted')}<input placeholder="Search types" aria-label="Search types"></label><div id="bc-l" class="bc-list"></div>
+    <div class="dlg-actions"><button class="btn full" id="bc-go" disabled>Change Class</button><button class="btn ghost full" data-close>Cancel</button></div>`, { center: true, sub: `Move ${n} selected asset${n === 1 ? '' : 's'} to a new class.`, onMount(m, close) {
+    const draw = q => { const hits = all.filter(([c, t]) => !q || `${c} ${t}`.toLowerCase().includes(q));
+      m.querySelector('#bc-l').innerHTML = (q ? '' : `<p class="micro">Common</p><div class="type-tiles2">${COMMON.map(([c, t, ic]) => `<button class="type-tile ${pick?.[1] === t && pick?.[0] === c ? 'on' : ''}" data-ct="${esc(c)}|${esc(t)}"><span class="tt-ic">${lucide(ic)}</span><span>${esc(t)}</span></button>`).join('')}</div><p class="micro" style="margin-top:.75rem">All types</p>`)
+        + `<div class="type-tiles2">${hits.map(([c, t]) => `<button class="type-tile ${pick?.[1] === t && pick?.[0] === c ? 'on' : ''}" data-ct="${esc(c)}|${esc(t)}"><span class="tt-ic" style="color:${CLASS_COLORS[c]}">${lucide(CLASS_ICON[c] || 'circle-dashed')}</span><span>${esc(t)}<span class="xs muted" style="display:block">${esc(c)}</span></span></button>`).join('')}</div>`; };
+    draw(''); const inp = m.querySelector('input'); inp.oninput = () => draw(inp.value.toLowerCase());
+    m.addEventListener('click', e => { const ct = e.target.closest('[data-ct]')?.dataset.ct; if (ct) { pick = ct.split('|'); m.querySelector('#bc-go').disabled = false; draw(inp.value.toLowerCase()); } });
+    m.querySelector('#bc-go').onclick = () => { S.bulk(() => state.sel.forEach(id => S.update('Assets', id, { category: pick[0], asset_type: pick[1] }))); close(); toast(`Moved to ${pick[1]}`); };
+  } });
+}
+function bulkGeo(el) {
+  sheet('Set geography', `<div class="fl-list">${GEOGRAPHIES.map(g => `<button class="fl-row" data-g="${esc(g)}"><span class="grow" style="text-align:left">${esc(g)}</span></button>`).join('')}</div>`, { center: true, sub: `For ${state.sel.size} selected asset${state.sel.size === 1 ? '' : 's'}`, onMount(m, close) {
+    m.addEventListener('click', e => { const g = e.target.closest('[data-g]')?.dataset.g; if (g) { S.bulk(() => state.sel.forEach(id => S.update('Assets', id, { geography: g }))); close(); toast(`Geography set to ${g}`); } }); } });
+}
+function bulkAccount(el) {
+  sheet('Assign account', `<div class="fl-list">${[['', 'No account'], ...C.activeAccounts().map(a => [a.id, a.name])].map(([k, l]) => `<button class="fl-row" data-ac="${k}"><span class="grow" style="text-align:left">${esc(l)}</span></button>`).join('')}</div>`, { center: true, sub: `Where ${state.sel.size === 1 ? 'this asset is' : 'these assets are'} held`, onMount(m, close) {
+    m.addEventListener('click', e => { const b = e.target.closest('[data-ac]'); if (b) { S.bulk(() => state.sel.forEach(id => S.update('Assets', id, { account_id: b.dataset.ac }))); close(); toast('Account assigned'); } }); } });
 }
 function exportAssets(list) {
   const cols = ['name', 'category', 'asset_type', 'units', 'avg_price', 'invested', 'current_value', 'currency', 'bought_on', 'interest_rate', 'maturity_date', 'geography', 'tags'];
