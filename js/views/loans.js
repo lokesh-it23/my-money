@@ -6,8 +6,8 @@ import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, b
 
 const monthName = n => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }); };
 
-export function openLoanForm(existing = null) {
-  const l = existing || { type: 'Home Loan', name: '', lender: '', outstanding: '', interest_rate: '', emi: '', start_date: C.today(), principal: '', first_emi_date: '', due_date: '', account_id: '', notes: '' };
+export function openLoanForm(existing = null, preset = {}) {
+  const l = existing || { type: preset.type || 'Home Loan', name: '', lender: '', outstanding: '', interest_rate: '', emi: '', start_date: C.today(), principal: '', first_emi_date: '', due_date: '', account_id: '', notes: '' };
   sheet(existing ? 'Edit liability' : 'Add liability', `<form id="lf" class="form">
     <label>Loan type<select name="type">${options(LIABILITY_TYPES, l.type)}</select></label>
     <label>Name<input name="name" value="${esc(l.name)}" required placeholder="e.g. Home Loan - SBI"></label>
@@ -120,7 +120,7 @@ export function renderLiabilities(el) {
   ${!active.length && !cards.length ? `<section class="card center"><p class="big-icon">🏛️</p><b>No loans — nice!</b><p class="muted">Add home, car or personal loans to see what you owe, the interest in each EMI and when you'll be debt-free.</p><button class="btn" data-add>Add liability</button></section>` : ''}
   ${closed.length ? `<p class="eyebrow pad">Closed loans</p><section class="card flush"><ul class="list">${closed.map(l => `<li data-loan="${l.id}"><div class="grow muted">${esc(l.name)}</div><span class="small pos">Paid off</span></li>`).join('')}</ul></section>` : ''}`;
   el.onclick = e => {
-    if (e.target.closest('[data-add]')) openLoanForm();
+    if (e.target.closest('[data-add]')) import('./assets.js').then(m => m.openAddPicker('liability'));
     const id = e.target.closest('[data-loan]')?.dataset.loan; if (id) openLoanDetail(id);
   };
 }

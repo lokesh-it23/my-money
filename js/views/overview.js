@@ -67,7 +67,7 @@ export function render(root) {
   const off = goals.filter(g => C.goalStatus(g).status === 'Off track').length;
   const mLabel = new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
   const clsRow = (k, v, max, color, href) => `<a class="cls-row" href="${href}"><div class="row"><span class="dot" style="background:${color};margin:0"></span><span class="grow truncate">${esc(k)}</span><span>${inr(v)}</span>${icon('up', 'icon-svg i12 muted')}</div>
-    <div class="bar thin"><span style="width:${v / max * 100}%;background:${color}"></span></div></a>`;
+    <div class="bar thin"><span style="width:${v / max * 100}%;background:${color}" data-tip="${esc(k)}: ${inr(v)}"></span></div></a>`;
   const hold = C.activeAssets().filter(a => a.asset_type !== 'Loan Given');
   const holdCls = [...new Set(hold.map(a => a.category))];
   const shown = hold.filter(a => ui.cls === 'All' || a.category === ui.cls).sort((a, b) => C.assetValue(b) - C.assetValue(a)).slice(0, 6);
@@ -100,7 +100,7 @@ export function render(root) {
       <div><span class="label">Out</span><p class="val neg truncate">${inr(t.spending)}</p>${t.invested ? `<p class="xs pos" style="margin-top:.375rem">+ ${inr(t.invested)} invested</p>` : ''}</div>
       <div class="truncate"><span class="label">Saved</span><p class="val saved">${inr(t.saved)}</p></div>
     </div>
-    ${budgetTotal ? `<div class="row between xs" style="margin-top:1rem"><span class="muted">Budget used</span><span>${pct(t.spending / budgetTotal)} of ${inr(budgetTotal)}</span></div>${bar(t.spending / budgetTotal, t.spending > budgetTotal ? 'var(--neg)' : 'var(--brand)')}` : ''}
+    ${budgetTotal ? `<div class="row between xs" style="margin-top:1rem"><span class="muted">Budget used</span><span>${pct(t.spending / budgetTotal)} of ${inr(budgetTotal)}</span></div>${bar(t.spending / budgetTotal, t.spending > budgetTotal ? 'var(--neg)' : 'var(--brand)', `Spent: ${inr(t.spending)} of ${inr(budgetTotal)}`)}` : ''}
     <div class="links"><a href="#/money/budget">${budgetTotal ? 'Budget' : 'Set a budget'} →</a><a href="#/money/recurring">Recurring →</a><a href="#/money/insights">Insights →</a></div>
   </section>
 
@@ -115,7 +115,7 @@ export function render(root) {
 
   <section class="sec ${ui.wealthOpen ? '' : 'closed'}">${secHead('wealth', ['scale'], 'Wealth')}
     <div class="sec-body">
-      <div class="split"><span style="flex:${assetShare}"></span><span class="neg-bg" style="flex:${1 - assetShare}"></span></div>
+      <div class="split"><span style="flex:${assetShare}" data-tip="Assets: ${inr(w.assets)} · ${pct(assetShare)}"></span><span class="neg-bg" style="flex:${1 - assetShare}" data-tip="Liabilities: ${inr(w.liabilities)} · ${pct(1 - assetShare)}"></span></div>
       <div class="row between xs" style="margin-bottom:1.25rem"><span class="pos" style="text-transform:uppercase;letter-spacing:.05em">${pct(assetShare)} assets</span><span class="neg" style="text-transform:uppercase;letter-spacing:.05em">${pct(1 - assetShare)} liabilities</span></div>
       <div class="two-col" style="margin:0">
         <div class="tint g"><div class="row between base" style="margin-bottom:.625rem"><a class="row gap" style="gap:.375rem;color:var(--muted)" href="#/wealth">${icon('trendup', 'icon-svg i14 pos')}<span class="label">Assets</span><span class="count micro">${classes.length}</span></a><b class="pos" style="font-size:1.25rem">${inr(w.assets)}</b></div>
@@ -143,7 +143,7 @@ export function render(root) {
       ${goals.length ? goals.slice(0, 4).map(g => { const st = C.goalStatus(g); const yr = g.target_date ? new Date(g.target_date).getFullYear() : '';
         return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
           <span class="small text3" style="white-space:nowrap">${inr(Number(g.target_amount))}${yr ? ' by ' + yr : ''}</span></div>
-          <div class="bar"><span style="width:${st.pct * 100}%;background:${st.status === 'Off track' ? '#b45309' : 'var(--pos)'}"></span></div>
+          <div class="bar"><span style="width:${st.pct * 100}%;background:${st.status === 'Off track' ? '#b45309' : 'var(--pos)'}" data-tip="${esc(g.name)}: ${inr(st.current)} of ${inr(st.target)}"></span></div>
           <div class="row between xs text3"><span>${pct(st.pct)} complete</span><span>${st.needed > 0 ? `invest ${inr(st.needed)} /mo` : 'on course'}</span></div></div>`; }).join('')
         + '<div class="row" style="justify-content:flex-end;padding:.75rem 1rem"><a class="arrow-link" style="font-size:.75rem" href="#/more/goals">Manage →</a></div>'
         : '<p class="muted small" style="padding:1rem">No goals yet. <a href="#/more/goals">Create one →</a></p>'}

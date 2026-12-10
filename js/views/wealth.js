@@ -4,7 +4,7 @@ import * as C from '../calc.js';
 import { ASSET_CLASSES, GEOGRAPHIES } from '../schema.js';
 import { icon } from '../icons.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, CLASS_COLORS, PALETTE } from '../ui.js';
-import { renderAssets, openAssetForm, openAssetDetail } from './assets.js';
+import { renderAssets, openAssetForm, openAssetDetail, openAddPicker } from './assets.js';
 import { renderLiabilities, openLoanForm } from './loans.js';
 import { takeSnapshot } from './overview.js';
 
@@ -12,8 +12,8 @@ const TABS = [['assets', 'Assets'], ['liabilities', 'Liabilities'], ['insights',
 
 export function render(root, { query }) {
   const tab = query.get('tab') || 'assets';
-  if (query.get('new') === 'asset') { history.replaceState(null, '', '#/wealth'); setTimeout(() => openAssetForm(), 50); }
-  if (query.get('new') === 'liability') { history.replaceState(null, '', '#/wealth?tab=liabilities'); setTimeout(() => openLoanForm(), 50); }
+  if (query.get('new') === 'asset') { history.replaceState(null, '', '#/wealth'); setTimeout(() => openAddPicker('asset'), 50); }
+  if (query.get('new') === 'liability') { history.replaceState(null, '', '#/wealth?tab=liabilities'); setTimeout(() => openAddPicker('liability'), 50); }
   const w = C.wealth();
   root.innerHTML = `<h1>Wealth</h1>
     <p class="muted">Net worth ${inr(w.netWorth)} · assets ${inr(w.assets)} · liabilities ${inr(w.liabilities)}</p>
@@ -47,9 +47,9 @@ function insights(el) {
     <p class="hint">From Investment transactions and holdings marked "Count in monthly investments". Sales are not subtracted. <a href="#/money">See transactions →</a></p></section>
   <section class="card"><div class="row between"><h2>By asset class</h2><a class="small" href="#/wealth?tab=allocation">See allocation →</a></div>
     ${Object.entries(byClass).sort((a, b) => b[1].v - a[1].v).map(([k, c]) => `<div class="kv"><span><i class="dot" style="background:${CLASS_COLORS[k]}"></i>${esc(k)} <span class="muted small">${pct(c.v / total)}</span></span><b>${inr(c.v)}</b></div>
-      <div class="row between small muted"><span>Invested ${inr(c.i)}</span><span class="${c.v - c.i >= 0 ? 'pos' : 'neg'}">${inr(c.v - c.i, { sign: true })} (${pct(c.i ? (c.v - c.i) / c.i : 0, 1)})</span></div>${bar(c.v / total, CLASS_COLORS[k])}`).join('') || '<p class="muted">No holdings yet.</p>'}</section>
+      <div class="row between small muted"><span>Invested ${inr(c.i)}</span><span class="${c.v - c.i >= 0 ? 'pos' : 'neg'}">${inr(c.v - c.i, { sign: true })} (${pct(c.i ? (c.v - c.i) / c.i : 0, 1)})</span></div>${bar(c.v / total, CLASS_COLORS[k], `${k}: ${inr(c.v)} · ${pct(c.v / total)}`)}`).join('') || '<p class="muted">No holdings yet.</p>'}</section>
   <section class="card"><h2>Biggest holdings</h2><p class="muted small">Your top ${biggest.length} are ${pct(top5 / total)} of your investments</p>
-    <ul class="list">${biggest.map(a => `<li data-asset="${a.id}"><div class="grow"><b>${esc(a.name)}</b>${bar(C.assetValue(a) / total, CLASS_COLORS[a.category])}</div><div style="text-align:right"><b>${inr(C.assetValue(a))}</b><span class="small muted" style="display:block">${pct(C.assetValue(a) / total)}</span></div></li>`).join('')}</ul></section>
+    <ul class="list">${biggest.map(a => `<li data-asset="${a.id}"><div class="grow"><b>${esc(a.name)}</b>${bar(C.assetValue(a) / total, CLASS_COLORS[a.category], `${a.name}: ${inr(C.assetValue(a))}`)}</div><div style="text-align:right"><b>${inr(C.assetValue(a))}</b><span class="small muted" style="display:block">${pct(C.assetValue(a) / total)}</span></div></li>`).join('')}</ul></section>
   ${perf.length ? `<section class="card"><h2>Best performers</h2><ul class="list">${perf.slice(0, 3).map(x => `<li data-asset="${x.a.id}"><div class="grow">${esc(x.a.name)}</div><b class="${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</b></li>`).join('')}</ul>
     ${perf.length > 3 ? `<p class="eyebrow pad">Weakest</p><ul class="list">${perf.slice(-3).reverse().map(x => `<li data-asset="${x.a.id}"><div class="grow">${esc(x.a.name)}</div><b class="${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</b></li>`).join('')}</ul>` : ''}</section>` : ''}`;
   el.onclick = e => { const id = e.target.closest('[data-asset]')?.dataset.asset; if (id) openAssetDetail(id); };
@@ -79,7 +79,7 @@ function assetAlloc(el) {
   const tgtList = ASSET_CLASSES.filter(c => targets[c] > 0);
   el.innerHTML = `
   <section class="panel"><div class="row between" style="margin-bottom:1rem"><h3>Target allocation</h3><button class="link small row" style="gap:.375rem" data-edit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
-    <div class="split tall">${tgtList.map(c => `<span style="flex:${targets[c]};background:${CLASS_COLORS[c]}"></span>`).join('')}</div>
+    <div class="split tall">${tgtList.map(c => `<span style="flex:${targets[c]};background:${CLASS_COLORS[c]}" data-tip="${esc(c)} target: ${targets[c]}% · ${inr(total * targets[c] / 100)}"></span>`).join('')}</div>
     <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${tgtList.map(c => `<span class="row xs" style="gap:.375rem"><span class="sq" style="background:${CLASS_COLORS[c]}"></span><span class="muted">${esc(c)}</span><b>${targets[c]}%</b></span>`).join('')}</div>
     ${tSum !== 100 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>
   <section class="panel"><h3 style="margin-bottom:.75rem">Current allocation</h3>
@@ -119,12 +119,12 @@ function geography(el, mode = 'All assets') {
   el.innerHTML = `
   <div class="seg small">${['All assets', 'Equity only'].map(m => `<button data-m="${m}" class="${m === mode ? 'on' : ''}">${m}</button>`).join('')}</div>
   <section class="card"><h2>India vs International</h2>
-    <div class="split"><span style="flex:${india};background:var(--brand)"></span><span style="flex:${total - india};background:#3b6fe0"></span></div>
+    <div class="split"><span style="flex:${india};background:var(--brand)" data-tip="India: ${inr(india)}"></span><span style="flex:${total - india};background:#3b6fe0" data-tip="International: ${inr(total - india)}"></span></div>
     <div class="stat-grid"><div><p class="mid">${pct(india / total, 1)}</p><p class="small muted">India · ${inr(india)}</p></div><div><p class="mid">${pct((total - india) / total, 1)}</p><p class="small muted">International · ${inr(total - india)}</p></div></div></section>
-  <section class="card"><h2>By region</h2>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v], i) => `<div class="kv"><span>${esc(k)}</span><span><b>${pct(v / total, 1)}</b> ${inr(v)}</span></div>${bar(v / total, PALETTE[i % PALETTE.length])}`).join('') || '<p class="muted">No holdings.</p>'}
+  <section class="card"><h2>By region</h2>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v], i) => `<div class="kv"><span>${esc(k)}</span><span><b>${pct(v / total, 1)}</b> ${inr(v)}</span></div>${bar(v / total, PALETTE[i % PALETTE.length], `${k}: ${inr(v)} · ${pct(v / total, 1)}`)}`).join('') || '<p class="muted">No holdings.</p>'}
     ${glob ? `<p class="hint">${glob} holding${glob > 1 ? 's are' : ' is'} tagged Global. Set a country on the holding to break ${glob > 1 ? 'them' : 'it'} out.</p>` : ''}</section>
   <section class="card"><h2>Currency exposure</h2><p class="muted small">What your holdings are denominated in. Separate from region: an INR fund can hold US stocks.</p>
-    ${Object.entries(cur).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span><b>${pct(v / total, 1)}</b> ${inr(v)}</span></div>${bar(v / total, '#3b6fe0')}`).join('')}
+    ${Object.entries(cur).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span><b>${pct(v / total, 1)}</b> ${inr(v)}</span></div>${bar(v / total, '#3b6fe0', `${k}: ${inr(v)}`)}`).join('')}
     <button class="link small" data-fx>Set exchange rates →</button></section>`;
   el.onclick = e => {
     if (e.target.dataset.m) geography(el, e.target.dataset.m);

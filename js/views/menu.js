@@ -80,10 +80,38 @@ export function notifications() {
   if (P.reminder('goals')) { const off = S.all('Goals').filter(g => C.goalStatus(g).status === 'Off track'); if (off.length) out.push({ i: 'target', t: `${off.length} goal${off.length > 1 ? 's are' : ' is'} off track`, d: off.map(g => g.name).join(', '), h: '#/more/goals' }); }
   return out;
 }
-export function openNotifications() {
-  const list = notifications();
-  sheet('Notifications', list.length ? `<ul class="list">${list.map(n => `<li onclick="location.hash='${n.h}'"><span class="qi ${n.bad ? 'neg' : ''}">${icon(n.i)}</span><div class="grow"><b>${esc(n.t)}</b><span class="muted small">${esc(n.d)}</span></div></li>`).join('')}</ul>`
-    : '<p class="muted center">You\'re all caught up.</p>', { onMount(el) { el.querySelector('.sheet-body').insertAdjacentHTML('beforeend', '<p class="hint center"><a href="#/more/settings?tab=preferences">Choose reminders →</a></p>'); } });
+const dismissed = () => { try { return new Set(JSON.parse(localStorage.getItem('mm_dismiss') || '[]')); } catch { return new Set(); } };
+/** Suggestions shown until done or dismissed (like getting-started tips). */
+export function suggestions() {
+  const d = dismissed(), out = [], w = C.wealth();
+  if (!S.all('Transactions').length) out.push({ k: 'track', e: '💡', stripe: 'var(--blue)', t: 'Add your income & expenses', d: 'to unlock personalised health scores and essentials tracking.', a: 'Set up', h: '#/money', act: 'expense' });
+  if (!S.all('Goals').length) out.push({ k: 'goal', e: '🎯', stripe: 'var(--blue)', t: 'Set a financial goal', d: 'Goals help you stay focused. Set your first target.', a: 'Add goal', h: '#/more/goals' });
+  if (w.assets > 0 && w.liabilities / w.assets > 0.5) out.push({ k: 'debt', e: '⚠️', stripe: '#b45309', t: 'High debt ratio', d: `Liabilities are ${Math.round(w.liabilities / w.assets * 100)}% of assets — prioritise repayment.`, a: 'View liabilities', h: '#/wealth?tab=liabilities' });
+  if (!S.all('Snapshots').length && (w.assets || w.liabilities)) out.push({ k: 'snap', e: '📷', stripe: 'var(--blue)', t: 'Take your first snapshot', d: "Record today's net worth to start tracking your progress over time.", a: 'Take snapshot', snap: true });
+  return out.filter(x => !d.has(x.k));
+}
+export function openNotifications(anchor, app) {
+  if (document.querySelector('.notif-panel')) return document.querySelector('.notif-panel').remove();
+  const draw = () => {
+    const sug = suggestions(), list = notifications();
+    p.innerHTML = `<div class="notif-head"><b>Notifications</b><span>${list.length + sug.length ? `${list.length ? list.length + ' reminder' + (list.length > 1 ? 's' : '') : ''}${list.length && sug.length ? ' · ' : ''}${sug.length ? sug.length + ' suggestion' + (sug.length > 1 ? 's' : '') : ''}` : "You're all caught up"}</span></div>
+      ${list.map(n => `<div class="notif" style="--stripe:${n.bad ? 'var(--neg)' : 'var(--brand)'}"><span class="ni">${icon(n.i, 'icon-svg i14')}</span><div><b>${esc(n.t)}</b><p>${esc(n.d)}</p><a class="btn ghost small" href="${n.h}">Open →</a></div></div>`).join('')}
+      ${sug.length ? `<p class="micro" style="padding:.75rem 1rem .25rem">Suggestions</p>` : ''}
+      ${sug.map(n => `<div class="notif" style="--stripe:${n.stripe}"><span class="ni">${n.e}</span><div><b>${esc(n.t)}</b><p>${esc(n.d)}</p>${n.snap ? `<button class="btn ghost small" data-snap>${esc(n.a)} →</button>` : `<a class="btn ghost small" href="${n.h}">${esc(n.a)} →</a>`}</div>
+        <button class="icon-btn x" data-dis="${n.k}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></div>`).join('')}
+      ${!list.length && !sug.length ? '<p class="muted center" style="padding:1.5rem">Nothing needs your attention.</p>' : ''}
+      <p class="hint center" style="padding:.5rem"><a href="#/more/settings?tab=preferences">Choose reminders →</a></p>`;
+  };
+  const p = document.createElement('div'); p.className = 'notif-panel'; document.body.appendChild(p); draw();
+  const close = () => { p.remove(); document.removeEventListener('pointerdown', out, true); };
+  const out = e => { if (!p.contains(e.target) && !anchor?.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', out, true));
+  p.onclick = async e => {
+    const k = e.target.closest('[data-dis]')?.dataset.dis;
+    if (k) { const d = dismissed(); d.add(k); localStorage.setItem('mm_dismiss', JSON.stringify([...d])); draw(); app?.rerender(); return; }
+    if (e.target.closest('[data-snap]')) { close(); (await import('./overview.js')).takeSnapshot(); return; }
+    if (e.target.closest('a')) close();
+  };
 }
 
 // ── Settings ────────────────────────────────────────────────────────

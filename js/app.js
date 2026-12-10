@@ -5,10 +5,10 @@ import { APP_NAME } from './config.js';
 import { esc, toast, privacy, togglePrivacy } from './ui.js';
 import { icon, LOGO } from './icons.js';
 import { openTxForm } from './views/txform.js';
-import { openAssetForm } from './views/assets.js';
+import { openAddPicker } from './views/assets.js';
 import { openLoanForm } from './views/loans.js';
 import * as P from './prefs.js';
-import { openMore, openNotifications, notifications } from './views/menu.js';
+import { openMore, openNotifications, notifications, suggestions } from './views/menu.js';
 import * as overview from './views/overview.js';
 import * as money from './views/money.js';
 import * as accounts from './views/accounts.js';
@@ -26,15 +26,19 @@ function route() {
   return { page: ROUTES[page] ? page : '', sub: sub || '', query: new URLSearchParams(qs || '') };
 }
 
-function render() {
+function render(animate = false) {
   const r = route();
   const el = main();
   if (!el) return;
+  if (animate) { el.classList.remove('page-in'); void el.offsetWidth; el.classList.add('page-in'); clearTimeout(render.t); render.t = setTimeout(() => el.classList.remove('page-in'), 700); }
   el.onclick = el.onchange = el.oninput = el.onsubmit = null;   // drop the previous page's handlers
   el.dataset.page = r.page || 'overview';
   closeFab();
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
-  ROUTES[r.page].render(el, { sub: r.sub, query: r.query, app });
+  const empty = ['Accounts', 'Assets', 'Liabilities', 'Transactions', 'Categories'].every(t => !S.all(t)?.length);
+  if (empty && S.getBackend()?.name === 'google' && ['syncing', 'saving'].includes(S.status.state)) {
+    el.innerHTML = `<div class="skel" style="height:11rem;margin-top:.75rem"></div><div class="skel" style="height:5rem"></div><div class="skel" style="height:8rem"></div><div class="skel" style="height:14rem"></div>`;
+  } else ROUTES[r.page].render(el, { sub: r.sub, query: r.query, app });
   renderStatus(); shellIcons();
 }
 
@@ -53,7 +57,7 @@ function renderStatus() {
 function shellIcons() {
   const eye = document.getElementById('eye'), bell = document.getElementById('bell');
   if (eye) eye.innerHTML = icon(privacy.hidden ? 'eyeoff' : 'eye');
-  if (bell) { const n = notifications().length; bell.innerHTML = icon('bell') + (n ? `<span class="badge">${n}</span>` : ''); }
+  if (bell) { const n = notifications().length + suggestions().length; bell.innerHTML = icon('bell') + (n ? `<span class="badge">${n}</span>` : ''); }
 }
 
 const FAB_ITEMS = [['Expense', 'up', 'neg'], ['Income', 'down', 'pos'], ['Transfer', 'swap', ''], ['Asset', 'coins', 'blue'], ['Liability', 'landmark', 'neg']];
@@ -65,7 +69,7 @@ function toggleFab() {
   const list = document.createElement('div'); list.className = 'fab-list';
   list.innerHTML = FAB_ITEMS.map(([l, i, c], n) => `<button data-k="${l}" style="animation-delay:${(FAB_ITEMS.length - 1 - n) * 40}ms"><span class="${c}">${icon(i)}</span>${l}</button>`).join('');
   list.onclick = e => { const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return; closeFab();
-    if (k === 'Asset') openAssetForm(); else if (k === 'Liability') openLoanForm(); else openTxForm(null, { type: k }); };
+    if (k === 'Asset') openAddPicker('asset'); else if (k === 'Liability') openAddPicker('liability'); else openTxForm(null, { type: k }); };
   document.body.append(dim, list);
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFab(); });
@@ -79,7 +83,7 @@ function shell() {
     <button class="fab-main" id="fab" aria-label="Add">${icon('plus')}</button>
     <nav class="bottom-nav">${NAV.map(([p, l, i]) => p === 'more' ? `<a href="#/more" data-p="more" data-more>${icon(i)}${l}</a>` : `<a href="#/${p}" data-p="${p}">${icon(i)}${l}</a>`).join('')}</nav>`;
   document.querySelector('[data-more]').onclick = e => { e.preventDefault(); openMore(app); };
-  document.getElementById('bell').onclick = () => openNotifications();
+  document.getElementById('bell').onclick = e => openNotifications(e.currentTarget, app);
   document.getElementById('fab').onclick = toggleFab;
   shellIcons();
   document.getElementById('sync').onclick = () => {
@@ -137,7 +141,7 @@ function signOut() {
 }
 
 S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) render(); else renderStatus(); });
-window.addEventListener('hashchange', () => { document.querySelectorAll('.sheet-wrap').forEach(w => w.remove()); document.body.classList.remove('no-scroll'); render(); });
+window.addEventListener('hashchange', () => { document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu').forEach(w => w.remove()); document.body.classList.remove('no-scroll'); render(true); scrollTo(0, 0); });
 window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap')) render(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.getBackend()) return;

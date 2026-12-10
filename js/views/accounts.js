@@ -6,6 +6,7 @@ import { inr, esc, sheet, formData, toast, confirmBox, menu, options } from '../
 import { icon } from '../icons.js';
 import { PROVIDERS, providerKind, ACC_EMOJI, ACC_GROUP, ACC_ICONS, ACC_COLORS, catEmoji } from '../cats.js';
 import { openTxForm } from './txform.js';
+import { catBadge } from '../caticons.js';
 import { CURRENCIES } from './assets.js';
 
 const ui = { closed: new Set(), tab: 'tx' };
@@ -165,7 +166,7 @@ function detail(root, id) {
   ${ui.tab === 'tx' ? (txs.length ? Object.entries(byMonth).map(([m, list]) => { const inn = list.map(t => signedFor(t, id)).filter(v => v > 0).reduce((s, v) => s + v, 0), out = list.map(t => signedFor(t, id)).filter(v => v < 0).reduce((s, v) => s - v, 0);
       return `<div class="row between" style="margin:1.25rem 0 .5rem"><span class="label">${new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }).toUpperCase()}</span><span class="xs"><span class="pos">+${inr(inn, { full: true })}</span> · <span class="neg">−${inr(out, { full: true })}</span></span></div>
       <section class="card p0">${list.map(t => { const v = signedFor(t, id), cat = t.type === 'Transfer' ? (v > 0 ? 'From ' + name(t.account_id) : 'To ' + name(t.to_account_id)) : C.categoryOf(t);
-        return `<div class="tx-row" data-tx="${t.id}"><span class="cat-tile">${catEmoji(C.categoryOf(t), t.type)}</span><div class="grow"><div class="truncate" style="font-weight:500">${esc(t.description || C.categoryOf(t))}</div>
+        return `<div class="tx-row" data-tx="${t.id}">${catBadge(C.categoryOf(t), t.type)}<div class="grow"><div class="truncate" style="font-weight:500">${esc(t.description || C.categoryOf(t))}</div>
           <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} · ${esc(cat)}</span></div>
           <b class="${v > 0 ? 'pos' : ''}" style="white-space:nowrap">${v > 0 ? '+' : '−'}${inr(Math.abs(v), { full: true })}</b></div>`; }).join('')}</section>`; }).join('')
     : `<section class="card center" style="margin-top:1rem"><p class="muted">No entries in this account yet.</p><button class="btn" data-new>Add an entry</button></section>`)

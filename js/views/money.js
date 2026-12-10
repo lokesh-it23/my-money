@@ -7,6 +7,7 @@ import { openTxForm } from './txform.js';
 import { icon } from '../icons.js';
 import { menu } from '../ui.js';
 import { catEmoji, ACC_EMOJI } from '../cats.js';
+import { catBadge, catStyle, lucide } from '../caticons.js';
 import { exportCsv } from './accounts.js';
 
 const state = { type: 'All', month: null, q: '', bMonth: null, period: 'Month', from: '', to: '' };
@@ -112,7 +113,7 @@ function transactions(root) {
   ${txs.length ? `<section class="card p0">${txs.map(x => { const cat = C.categoryOf(x), on = tstate.sel.has(x.id);
     return `<div class="tx-row ${on ? 'sel' : ''}" data-tx="${x.id}"><input type="checkbox" class="tx-check" data-check="${x.id}" ${on ? 'checked' : ''} aria-label="Select">
       <div class="grow"><div class="truncate" style="font-weight:500">${esc(x.description || cat)}</div>
-        <div class="chips-line"><span class="cat-chip ${x.type === 'Income' ? 'g' : x.type === 'Transfer' ? 'b' : 'a'}">${catEmoji(cat, x.type)} ${esc(x.type === 'Transfer' ? 'Transfer' : cat)}</span>
+        <div class="chips-line"><span class="cat-chip ${x.type === 'Income' ? 'g' : x.type === 'Transfer' ? 'b' : 'a'}">${lucide(catStyle(cat, x.type)[0], 'icon-svg i12')} ${esc(x.type === 'Transfer' ? 'Transfer' : cat)}</span>
           <span class="acc-chip">${accEmoji(x.account_id)} ${esc(accName(x.account_id))}${x.type === 'Transfer' ? ' → ' + esc(accName(x.to_account_id)) : ''}</span>
           <span class="xs muted">${new Date(x.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}${x.source === 'Recurring' ? ' · ↻' : ''}${x.exclude_reports ? ' · not in reports' : ''}</span></div></div>
       <b class="${x.type === 'Income' ? 'pos' : x.type === 'Expense' ? 'neg' : ''}" style="white-space:nowrap">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${inr(x.amount, { full: true }).replace('−', '')}</b></div>`; }).join('')}</section>`
@@ -241,29 +242,41 @@ function importCsv() {
 // ── Budget ──────────────────────────────────────────────────────────
 function budget(root) {
   state.bMonth = state.bMonth || C.ym();
-  const m = state.bMonth;
+  const m = state.bMonth, cur = m === C.ym();
   const cats = S.categories('expense').filter(c => !c.exempt && !c.hidden).map(c => c.name);
   const plan = Object.fromEntries(S.all('Budgets').filter(b => b.month === m).map(b => [b.category, Number(b.amount) || 0]));
   const spent = Object.fromEntries(C.spendByCategory(C.txInRange(...C.monthRange(m))));
-  const planned = Object.entries(plan).filter(([, v]) => v > 0);
-  const totalPlan = planned.reduce((s, [, v]) => s + v, 0), totalSpent = planned.reduce((s, [c]) => s + (spent[c] || 0), 0);
-  const unplanned = Object.entries(spent).filter(([c]) => !plan[c]);
-  root.innerHTML = `<h1>Budget</h1><p class="muted">Plan your month, then watch how it goes</p>${subnav('budget')}
-  <div class="month-nav" style="width:max-content"><button data-m="-1" aria-label="Previous month">‹</button><span>${esc(monthLabel(m))}</span><button data-m="1" aria-label="Next month">›</button></div>
-  ${planned.length ? `<section class="card"><div class="row between"><div><p class="eyebrow">Spent</p><p class="mid ${totalSpent > totalPlan ? 'neg' : ''}">${inr(totalSpent)}</p></div>
-    <div style="text-align:right"><p class="eyebrow">of plan</p><p class="mid">${inr(totalPlan)}</p></div></div>${bar(totalPlan ? totalSpent / totalPlan : 0, totalSpent > totalPlan ? 'var(--neg)' : 'var(--brand)')}
-    <p class="small muted">${totalSpent <= totalPlan ? `${inr(totalPlan - totalSpent)} left` : `${inr(totalSpent - totalPlan)} over plan`}</p></section>
-  <section class="card">${planned.sort((a, b) => b[1] - a[1]).map(([c, v]) => { const sp = spent[c] || 0;
-    return `<div class="kv"><span>${esc(c)}</span><span class="${sp > v ? 'neg' : ''}"><b>${inr(sp)}</b> <span class="muted small">/ ${inr(v)}</span></span></div>${bar(v ? sp / v : 0, sp > v ? 'var(--neg)' : sp > v * 0.85 ? '#d4a20b' : 'var(--brand)')}
-      <p class="small muted" style="margin-bottom:6px">${sp > v ? inr(sp - v) + ' over' : inr(v - sp) + ' left'}</p>`; }).join('')}</section>`
-  : `<section class="card center"><b>No plan for ${esc(monthLabel(m))} yet</b><p class="muted">Set an amount for each category. Auto-suggest uses your last 3 months.</p></section>`}
-  ${unplanned.length ? `<section class="card"><p class="eyebrow">Spending without a budget</p>${unplanned.map(([c, v]) => `<div class="kv small"><span>${esc(c)}</span><span>${inr(v)}</span></div>`).join('')}</section>` : ''}
-  <button class="btn full" data-plan>${planned.length ? 'Edit monthly plan' : 'Create monthly plan'}</button>
-  <p class="hint">Investment and Credit Card Payment aren't counted as spending (change this under More → Categories).</p>`;
+  const planned = Object.entries(plan).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const totalPlan = planned.reduce((s, [, v]) => s + v, 0), inPlan = planned.reduce((s, [c]) => s + (spent[c] || 0), 0);
+  const unplanned = Object.entries(spent).filter(([c, v]) => !plan[c] && v > 0).sort((a, b) => b[1] - a[1]);
+  const outside = unplanned.reduce((s, [, v]) => s + v, 0);
+  const days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate(), day = cur ? Number(C.today().slice(8)) : days;
+  const used = totalPlan ? inPlan / totalPlan : 0;
+  root.innerHTML = `<div class="row between" style="margin-top:.75rem"><div><h1 style="margin:0">Budget</h1><p class="page-sub">Plan your month, then watch how it goes</p></div>
+    <a class="icon-btn" href="#/money/settings" aria-label="Budget rules">${icon('settings')}</a></div>${subnav('budget')}
+  <div class="row" style="gap:.25rem;margin-bottom:.75rem"><button class="icon-btn" data-m="-1" aria-label="Previous month">${icon('chevr', 'icon-svg flip')}</button><b style="font-size:1.125rem">${esc(monthLabel(m))}</b><button class="icon-btn" data-m="1" aria-label="Next month">${icon('chevr')}</button></div>
+  ${planned.length ? `<section class="card"><div class="row between start"><div><span class="xs muted">Spent this month</span><p class="big" style="font-size:1.75rem;margin:.25rem 0">${inr(inPlan + outside, { full: true })}</p>
+      <span class="xs muted">${inr(inPlan, { full: true })} in plan of ${inr(totalPlan, { full: true })}</span></div><button class="btn ghost small" data-plan>${icon('pencil', 'icon-svg i14')} Edit</button></div>
+    <div class="bar" style="height:8px;margin-top:.875rem"><span style="width:${Math.min(1, used) * 100}%;background:${used > 1 ? 'var(--neg)' : 'var(--blue)'}" data-tip="Plan used: ${pct(used)} · ${inr(inPlan)} of ${inr(totalPlan)}"></span></div>
+    <div class="row between xs" style="margin-top:.375rem"><span class="muted">${pct(used)} of plan used</span><b class="${inPlan > totalPlan ? 'neg' : ''}">${inPlan <= totalPlan ? inr(totalPlan - inPlan, { full: true }) + ' left in plan' : inr(inPlan - totalPlan, { full: true }) + ' over plan'}</b></div>
+    ${outside ? `<div class="row between small" style="margin-top:.875rem;padding-top:.75rem;border-top:1px solid var(--line)"><span><b>${inr(outside, { full: true })}</b> spent outside your plan</span><button class="link small" data-review-out>Review ${icon('chevr', 'icon-svg i12')}</button></div>` : ''}
+    <p class="xs muted" style="margin-top:.75rem">Day ${day} of ${days}</p></section>
+  ${planned.map(([c, v]) => { const sp = spent[c] || 0, f = v ? sp / v : 0, proj = cur && day ? sp / day * days : sp;
+    const col = sp > v ? 'var(--neg)' : f > 0.85 ? '#d4a20b' : 'var(--blue)';
+    return `<section class="card tight bud-cat" data-cat="${esc(c)}"><div class="row between"><span class="row" style="gap:.5rem">${catBadge(c, 'Expense', 'sm')}<b style="font-weight:600">${esc(c)}</b></span><span class="xs muted">${pct(f)}</span></div>
+      <div class="bar" style="height:6px;margin:.625rem 0 .375rem"><span style="width:${Math.min(1, f) * 100}%;background:${col}" data-tip="${esc(c)}: ${inr(sp)} of ${inr(v)}"></span></div>
+      <div class="row between xs"><span class="${sp > v ? 'neg' : 'muted'}">${inr(sp, { full: true })} / ${inr(v, { full: true })}</span><span class="${sp > v ? 'neg' : 'muted'}">${sp > v ? inr(sp - v, { full: true }) + ' over' : inr(v - sp, { full: true }) + ' left'}</span></div>
+      ${cur && sp > 0 ? `<p class="xs ${proj > v ? 'amber' : 'pos'}" style="margin-top:.375rem">${icon(proj > v ? 'trendup' : 'check', 'icon-svg i12')} ${proj > v ? `On track to spend ${inr(proj)} this month` : `On pace · about ${inr(proj)} by month end`}</p>` : ''}</section>`; }).join('')}`
+  : `<section class="card center"><p class="big-icon">🧾</p><b>No plan for ${esc(monthLabel(m))} yet</b><p class="muted">Pick the categories you want to watch and set an amount for each. Auto-suggest uses your last 3 months.</p><button class="btn" data-plan>Create monthly plan</button></section>`}
+  ${unplanned.length ? `<section class="card" id="not-in"><div class="row between"><div><b>Not in your budget</b><p class="xs muted">${unplanned.length} categor${unplanned.length === 1 ? 'y' : 'ies'} you spent in but never planned for.</p></div><b>${inr(outside)}</b></div>
+    ${unplanned.map(([c, v]) => `<div class="row between" style="padding:.5rem 0;border-top:1px solid var(--line);margin-top:.5rem"><span class="row" style="gap:.5rem">${catBadge(c, 'Expense', 'sm')} ${esc(c)}</span><span class="row gap"><span class="small">${inr(v)}</span><button class="btn ghost small" data-addcat="${esc(c)}" data-v="${v}">${icon('plus', 'icon-svg i14')} Add</button></span></div>`).join('')}</section>` : ''}
+  <p class="hint">Investment and Credit Card Payment aren't counted as spending. Change this in Money → Settings.</p>`;
   root.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.m) { state.bMonth = C.addMonths(m, Number(b.dataset.m)); budget(root); }
     if (b.hasAttribute('data-plan')) planSheet(m, cats, plan);
+    if (b.hasAttribute('data-review-out')) root.querySelector('#not-in')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (b.dataset.addcat) { S.add('Budgets', { month: m, category: b.dataset.addcat, amount: Math.ceil(Number(b.dataset.v) / 500) * 500 || 500 }); toast(`${b.dataset.addcat} added to your plan`); }
   };
 }
 
@@ -271,25 +284,33 @@ function planSheet(m, cats, plan) {
   const prev = Object.fromEntries(S.all('Budgets').filter(b => b.month === C.addMonths(m, -1)).map(b => [b.category, b.amount]));
   const avg = {};
   for (let k = 1; k <= 3; k++) for (const [c, v] of C.spendByCategory(C.txInRange(...C.monthRange(C.addMonths(m, -k))))) avg[c] = (avg[c] || 0) + v / 3;
-  sheet(`Monthly plan · ${monthLabel(m)}`, `<div class="row gap"><button class="btn small ghost" data-fill="auto">Auto-suggest</button><button class="btn small ghost" data-fill="copy">Copy from last month</button></div>
-    <form class="form" id="bp">${cats.map(c => `<label class="row between gap"><span class="grow">${esc(c)}${avg[c] ? `<span class="hint" style="display:block">avg ${inr(avg[c])}</span>` : ''}</span>
-      <input name="${esc(c)}" type="number" min="0" step="any" value="${plan[c] || ''}" placeholder="0" style="width:120px"></label>`).join('')}
-    <p class="hint" id="bp-total"></p><button class="btn full">Save budget</button></form>`, { onMount(el, close) {
-    const f = el.querySelector('#bp');
-    const total = () => { el.querySelector('#bp-total').textContent = 'Total: ' + inr(cats.reduce((s, c) => s + (Number(f[c].value) || 0), 0), { full: true }); };
-    total(); f.oninput = total;
-    el.addEventListener('click', e => {
-      const k = e.target.dataset.fill; if (!k) return;
-      cats.forEach(c => { const v = k === 'auto' ? Math.round((avg[c] || 0) / 100) * 100 : prev[c]; if (v) f[c].value = v; });
+  const rows = { ...plan };
+  sheet(`Monthly plan · ${monthLabel(m)}`, `<div class="row gap"><button class="btn small ghost" data-fill="auto">${icon('sparkles', 'icon-svg i14')} Auto-suggest</button><button class="btn small ghost" data-fill="copy">${lucide('copy', 'icon-svg i14')} Copy from last month</button></div>
+    <form class="form" id="bp"><div id="bp-rows"></div><p class="flabel">Add categories</p><div class="chip-wrap" id="bp-chips"></div>
+    <div class="row between" style="margin:1rem 0 .5rem"><span class="muted">Total</span><b id="bp-total"></b></div><button class="btn full">Save budget</button></form>`, { onMount(el, close) {
+    const draw = () => {
+      const keys = Object.keys(rows);
+      el.querySelector('#bp-rows').innerHTML = keys.length ? keys.map(c => `<div class="plan-row">${catBadge(c, 'Expense', 'sm')}<span class="grow">${esc(c)}${avg[c] ? `<span class="xs muted" style="display:block">avg ${inr(avg[c])}</span>` : ''}</span>
+        <input data-c="${esc(c)}" type="number" min="0" step="any" value="${rows[c] || ''}" placeholder="0"><button type="button" class="mini" data-rm="${esc(c)}" aria-label="Remove">${lucide('trash-2')}</button></div>`).join('')
+        : '<p class="hint">No categories yet. Tap one below to start.</p>';
+      el.querySelector('#bp-chips').innerHTML = cats.filter(c => !(c in rows)).map(c => `<button type="button" class="chip" data-add="${esc(c)}">${icon('plus', 'icon-svg i12')} ${esc(c)}</button>`).join('');
       total();
+    };
+    const total = () => { el.querySelector('#bp-total').textContent = inr(Object.values(rows).reduce((s, v) => s + (Number(v) || 0), 0), { full: true }); };
+    draw();
+    el.addEventListener('input', e => { if (e.target.dataset.c) { rows[e.target.dataset.c] = e.target.value; total(); } });
+    el.addEventListener('click', e => {
+      const k = e.target.closest('[data-fill]')?.dataset.fill;
+      if (k) { cats.forEach(c => { const v = k === 'auto' ? Math.round((avg[c] || 0) / 100) * 100 : Number(prev[c]); if (v) rows[c] = v; }); draw(); }
+      const ad = e.target.closest('[data-add]')?.dataset.add; if (ad) { rows[ad] = Math.round((avg[ad] || 0) / 100) * 100 || ''; draw(); el.querySelector(`[data-c="${CSS.escape(ad)}"]`)?.focus(); }
+      const rm = e.target.closest('[data-rm]')?.dataset.rm; if (rm) { delete rows[rm]; draw(); }
     });
-    f.onsubmit = e => {
+    el.querySelector('#bp').onsubmit = e => {
       e.preventDefault();
       const existing = S.all('Budgets').filter(b => b.month === m);
-      cats.forEach(c => {
-        const v = Number(f[c].value) || 0, row = existing.find(b => b.category === c);
-        if (row && v) S.update('Budgets', row.id, { amount: v }); else if (row && !v) S.remove('Budgets', row.id); else if (v) S.add('Budgets', { month: m, category: c, amount: v });
-      });
+      existing.forEach(b => { if (!(Number(rows[b.category]) > 0)) S.remove('Budgets', b.id); });
+      Object.entries(rows).forEach(([c, v]) => { v = Number(v) || 0; if (!v) return; const row = existing.find(b => b.category === c);
+        if (row) { if (Number(row.amount) !== v) S.update('Budgets', row.id, { amount: v }); } else S.add('Budgets', { month: m, category: c, amount: v }); });
       close(); toast('Budget saved');
     };
   } });
@@ -334,11 +355,11 @@ function insights(root) {
     : `You spent and invested <b>${inr(-left)}</b> more than you earned in this period.`}</p><p class="small"><b>${pct(t.invested / t.income)}</b> invested this period.</p></section>` : ''}
   <section class="card"><div class="row between"><span class="label">Spending · last 6 months</span><span class="xs muted">tap a bar</span></div>${barChart(trend, { h: 150, color: 'var(--neg)' })}</section>
   <section class="card"><p class="eyebrow">Expenses by category · % of expenses</p>
-    ${exp.length ? `<p class="mid">${inr(t.spending)}</p>${exp.map(([c, v], i) => `<div class="cat-line" data-cat="${esc(c)}"><div class="kv small" style="margin-top:.5rem"><span>${catEmoji(c)} ${esc(c)}</span><span><b>${pct(v / t.spending)}</b> ${inr(v)} ${icon('chevr', 'icon-svg i12 muted')}</span></div>${bar(v / t.spending, PALETTE[i % PALETTE.length])}</div>`).join('')}` : '<p class="muted">No spending in this period.</p>'}</section>
+    ${exp.length ? `<p class="mid">${inr(t.spending)}</p>${exp.map(([c, v], i) => `<div class="cat-line" data-cat="${esc(c)}"><div class="kv small" style="margin-top:.5rem"><span class="row" style="gap:.5rem">${catBadge(c, 'Expense', 'sm')} ${esc(c)}</span><span><b>${pct(v / t.spending)}</b> ${inr(v)} ${icon('chevr', 'icon-svg i12 muted')}</span></div>${bar(v / t.spending, PALETTE[i % PALETTE.length], `${c}: ${inr(v)} · ${pct(v / t.spending)}`)}</div>`).join('')}` : '<p class="muted">No spending in this period.</p>'}</section>
   <section class="card"><p class="eyebrow">Income by category · % of income</p>
-    ${inc.length ? inc.map(([c, v]) => `<div class="cat-line" data-cat="${esc(c)}"><div class="kv small"><span>${catEmoji(c, 'Income')} ${esc(c)}</span><span><b>${pct(t.income ? v / t.income : 0)}</b> ${inr(v)} ${icon('chevr', 'icon-svg i12 muted')}</span></div>${bar(t.income ? v / t.income : 0, 'var(--pos)')}</div>`).join('') : '<p class="muted">No income in this period.</p>'}</section>
+    ${inc.length ? inc.map(([c, v]) => `<div class="cat-line" data-cat="${esc(c)}"><div class="kv small"><span class="row" style="gap:.5rem">${catBadge(c, 'Income', 'sm')} ${esc(c)}</span><span><b>${pct(t.income ? v / t.income : 0)}</b> ${inr(v)} ${icon('chevr', 'icon-svg i12 muted')}</span></div>${bar(t.income ? v / t.income : 0, 'var(--pos)', `${c}: ${inr(v)}`)}</div>`).join('') : '<p class="muted">No income in this period.</p>'}</section>
   <section class="card"><p class="eyebrow">Recurring vs one-off</p><p class="hint">Recurring counts spends you added from recurring entries (Source = Recurring).</p>
-    <div class="split"><span style="flex:${rec};background:#3b6fe0"></span><span style="flex:${Math.max(0, t.spending - rec)};background:var(--muted)"></span></div>
+    <div class="split"><span style="flex:${rec};background:#3b6fe0" data-tip="Recurring: ${inr(rec)}"></span><span style="flex:${Math.max(0, t.spending - rec)};background:var(--muted)" data-tip="One-off: ${inr(t.spending - rec)}"></span></div>
     <div class="stat-grid"><div><b>${inr(rec)}</b><span class="small muted"> ${pct(t.spending ? rec / t.spending : 0)} recurring · ${inr(rec / n)}/mo</span></div>
       <div><b>${inr(t.spending - rec)}</b><span class="small muted"> ${pct(t.spending ? (t.spending - rec) / t.spending : 0)} one-off</span></div></div>
     ${recEntries.length ? `<p class="eyebrow pad">From your recurring entries</p>${recEntries.map(r => `<div class="kv small"><span>${esc(r.description)} <span class="muted">· ${esc(r.category)}</span></span><span>${inr(r.amount, { full: true })}</span></div>`).join('')}` : ''}</section>
@@ -350,7 +371,7 @@ function insights(root) {
     if (e.target.dataset.p) { state.period = e.target.dataset.p; insights(root); }
     const cat = e.target.closest('[data-cat]')?.dataset.cat;
     if (cat) { const list = txs.filter(x => C.categoryOf(x) === cat).sort((a, b) => b.date.localeCompare(a.date)), sum = list.reduce((s, x) => s + Number(x.amount), 0);
-      return sheet(`${catEmoji(cat)} ${cat}`, `<p class="muted small">${esc(label)} · ${list.length} entr${list.length === 1 ? 'y' : 'ies'} · <b>${inr(sum, { full: true })}</b></p>
+      return sheet(cat, `<p class="muted small">${esc(label)} · ${list.length} entr${list.length === 1 ? 'y' : 'ies'} · <b>${inr(sum, { full: true })}</b></p>
         <section class="card p0">${list.map(x => `<div class="tx-row" data-tx="${x.id}"><div class="grow"><div class="truncate">${esc(x.description || cat)}</div><span class="xs muted">${niceDate(x.date)}${x.account_id ? ' · ' + esc(S.get('Accounts', x.account_id)?.name || '') : ''}</span></div><b>${inr(x.amount, { full: true })}</b></div>`).join('')}</section>`,
         { onMount(el, close) { el.onclick = ev => { const id = ev.target.closest('[data-tx]')?.dataset.tx; if (id) { close(); setTimeout(() => openTxForm(S.get('Transactions', id)), 260); } }; } }); }
     const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) openTxForm(S.get('Transactions', tx));

@@ -33,11 +33,15 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export function toast(msg, kind = '') {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
   const el = document.createElement('div');
-  el.className = `toast ${kind}`; el.textContent = msg;
+  el.className = `toast ${kind}`; el.setAttribute('role', 'status');
+  el.innerHTML = `<svg class="icon-svg" viewBox="0 0 24 24">${kind === 'err' ? '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>' : '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'}</svg><span>${esc(msg)}</span>`;
   document.body.appendChild(el);
   setTimeout(() => el.classList.add('show'), 10);
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 2600);
+  const hide = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); };
+  el.onclick = hide;
+  setTimeout(hide, 2800);
 }
 
 /** Bottom sheet (mobile-style modal). Returns { el, close }. */
@@ -78,8 +82,8 @@ export function sparkline(values, w = 300, h = 60, color = 'var(--brand)', label
     ${labels ? hits(pts, w, h, i => `${labels[i]}: ${inr(values[i])}`) : ''}</svg>`;
 }
 
-export const bar = (frac, color = 'var(--brand)') =>
-  `<div class="bar"><span style="width:${Math.max(0, Math.min(1, frac)) * 100}%;background:${color}"></span></div>`;
+export const bar = (frac, color = 'var(--brand)', tip = '') =>
+  `<div class="bar"><span style="width:${Math.max(0, Math.min(1, frac)) * 100}%;background:${color}" ${tip ? `data-tip="${esc(tip)}"` : ''}></span></div>`;
 
 export function options(list, selected, { blank } = {}) {
   return (blank !== undefined ? `<option value="">${esc(blank)}</option>` : '') +
@@ -140,7 +144,8 @@ export function donut(parts, centerTop = '', centerBottom = '') {
     const large = a2 - a > Math.PI ? 1 : 0;
     const P = (rad, ang) => `${cx + rad * Math.cos(ang)},${cy + rad * Math.sin(ang)}`;
     const d = `M${P(R, a)}A${R},${R} 0 ${large} 1 ${P(R, a2)}L${P(r, a2)}A${r},${r} 0 ${large} 0 ${P(r, a)}Z`;
-    a = a2 + 0.0001; return `<path d="${d}" fill="${p.color}"><title>${esc(p.label)}</title></path>`;
+    const mid = (a + a2) / 2; a = a2 + 0.0001;
+    return `<path class="arc" d="${d}" fill="${p.color}" data-tip="${esc(p.label)}: ${esc(inr(p.value))} · ${(p.value / total * 100).toFixed(1)}%" data-dot="${cx + R * Math.cos(mid)},${cy + R * Math.sin(mid)}"/>`;
   }).join('');
   return `<svg viewBox="0 0 160 160" class="donut" role="img" aria-label="Donut chart">${arcs}
     <text x="80" y="78" text-anchor="middle" class="donut-t">${esc(centerTop)}</text><text x="80" y="96" text-anchor="middle" class="axis">${esc(centerBottom)}</text></svg>`;
@@ -161,12 +166,25 @@ function hits(pts, w, h, tip, pad = { t: 0, b: 0 }) {
 
 // One shared tooltip for every chart (mouse hover on desktop, touch-and-drag on phones).
 let tipEl = null;
-function showTip(target, cx, cy) {
-  const svg = target.ownerSVGElement; if (!svg) return;
+function showTip(target) {
   tipEl ||= Object.assign(document.createElement('div'), { className: 'chart-tip' });
   if (!tipEl.isConnected) document.body.appendChild(tipEl);
   const [label, ...rest] = target.dataset.tip.split(': ');
-  tipEl.innerHTML = `<span>${esc(label)}</span><b>${esc(rest.join(': '))}</b>`;
+  tipEl.innerHTML = rest.length ? `<span>${esc(label)}</span><b>${esc(rest.join(': '))}</b>` : `<b>${esc(label)}</b>`;
+  const svg = target.ownerSVGElement;
+  if (!svg || target.classList.contains('arc')) {          // HTML bars, legend rows and donut slices
+    document.querySelectorAll('.hover').forEach(n => n.classList.remove('hover'));
+    target.classList.add('hover');
+    const r = target.getBoundingClientRect();
+    let sx = r.left + r.width / 2, sy = r.top;
+    if (svg) { const vb = svg.viewBox.baseVal, box = svg.getBoundingClientRect(), [dx, dy] = target.dataset.dot.split(',').map(Number);
+      sx = box.left + dx / vb.width * box.width; sy = box.top + dy / vb.height * box.height; }
+    tipEl.style.display = 'block';
+    const tw = tipEl.offsetWidth;
+    tipEl.style.left = Math.min(innerWidth - tw - 8, Math.max(8, sx - tw / 2)) + 'px';
+    tipEl.style.top = Math.max(8, sy - tipEl.offsetHeight - 10) + 'px';
+    return;
+  }
   svg.querySelectorAll('.hover').forEach(n => n.classList.remove('hover'));
   svg.querySelector('.guide')?.remove(); svg.querySelector('.guide-dot')?.remove();
   const [dx, dy] = target.dataset.dot.split(',').map(Number);
@@ -186,12 +204,12 @@ function showTip(target, cx, cy) {
 }
 function hideTip() {
   if (tipEl) tipEl.style.display = 'none';
-  document.querySelectorAll('svg .hover').forEach(n => n.classList.remove('hover'));
+  document.querySelectorAll('.hover').forEach(n => n.classList.remove('hover'));
   document.querySelectorAll('svg .guide, svg .guide-dot').forEach(n => n.remove());
 }
 document.addEventListener('pointermove', e => {
   const el = document.elementFromPoint(e.clientX, e.clientY);
-  if (el?.dataset?.tip) showTip(el, e.clientX, e.clientY); else if (tipEl?.style.display === 'block') hideTip();
+  if (el?.dataset?.tip) showTip(el); else if (tipEl?.style.display === 'block') hideTip();
 }, { passive: true });
 document.addEventListener('pointerdown', e => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else hideTip(); }, { passive: true });
 document.addEventListener('scroll', hideTip, { passive: true, capture: true });
