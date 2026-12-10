@@ -1,7 +1,7 @@
 // ── App configuration ──────────────────────────────────────────────
 // Paste the OAuth "Client ID" from Google Cloud here (see SETUP.md).
 // Until it is set, the app only offers Demo mode.
-export const GOOGLE_CLIENT_ID = '';
+export const GOOGLE_CLIENT_ID = '846923114987-mhhmjs30q0e5ulou3gikabh2mddnotu3.apps.googleusercontent.com';
 
 export const APP_NAME = 'My Money';
 export const SHEET_TITLE = 'My Money – Data';
