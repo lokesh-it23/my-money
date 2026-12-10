@@ -524,3 +524,4 @@ main.page-in > *:nth-child(5) { animation-delay: .12s; } main.page-in > *:nth-ch
 #af-price { margin: .375rem .125rem 0; }
 .det-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 1rem; } .det-grid p { font-size: .875rem; margin-top: .125rem; }
 .new-cat { background: var(--soft); border-radius: 10px; padding: .75rem; margin-bottom: .75rem; animation: zoomin .14s ease-out; }
+.new-cat input { flex: 1 1 0 !important; min-width: 0; width: 0 !important; } .new-cat .btn { flex: none; }
