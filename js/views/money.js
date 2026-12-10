@@ -19,6 +19,7 @@ export function subnav(active) {
 }
 
 export function render(root, { sub, query }) {
+  if (!sub && query?.get('noacc')) { tstate.noacc = true; tstate.period = 'all'; state.type = 'All'; history.replaceState(null, '', '#/money'); }
   if (!sub && query?.get('category')) {   // deep link from Budget / Insights: #/money?type=Expense&category=X&from=..&to=..
     tstate.cat = query.get('category'); state.type = query.get('type') || 'All';
     if (query.get('from')) { tstate.period = 'custom'; tstate.from = query.get('from'); tstate.to = query.get('to') || C.today(); }
@@ -84,6 +85,7 @@ function filteredTx() {
     .filter(t => state.type === 'All' || t.type === state.type)
     .filter(t => tstate.acc === 'All' || t.account_id === tstate.acc || t.to_account_id === tstate.acc)
     .filter(t => !tstate.cat || C.categoryOf(t) === tstate.cat)
+    .filter(t => !tstate.noacc || (!t.account_id && t.type !== 'Transfer'))
     .filter(t => Number(t.amount) >= min && Number(t.amount) <= max)
     .filter(t => !q || `${t.description} ${C.categoryOf(t)} ${t.tags} ${t.notes} ${t.amount}`.toLowerCase().includes(q));
   const by = { new: (a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at), old: (a, b) => (a.date + a.created_at).localeCompare(b.date + b.created_at),
@@ -113,6 +115,7 @@ function transactions(root) {
     <div class="period"><button data-m="-1" ${tstate.period === 'month' ? '' : 'disabled'} aria-label="Previous">‹</button><button class="period-l" data-period>${esc(txPeriodLabel())}</button><button data-m="1" ${tstate.period === 'month' && state.month < C.ym() ? '' : 'disabled'} aria-label="Next">›</button></div>
     <button class="icon-btn round ${filtersOn ? 'on' : ''}" data-filter aria-label="Sort and filter">${icon('sliders')}</button>
   </div>
+  ${tstate.noacc ? `<div class="chip-wrap" style="margin-top:.625rem"><span class="chip on">No account <button class="mini" data-clrnoacc aria-label="Clear filter">${icon('x', 'icon-svg i12')}</button></span></div>` : ''}
   ${tstate.cat ? `<div class="chip-wrap" style="margin-top:.625rem"><span class="chip on">${catBadge(tstate.cat, state.type === 'Income' ? 'Income' : 'Expense', 'sm')} ${esc(tstate.cat)} <button class="mini" data-clrcat aria-label="Clear category filter">${icon('x', 'icon-svg i12')}</button></span></div>` : ''}
   <section class="card grid3 tight" style="margin:.75rem 0"><div><span class="label">In</span><p class="pos" style="font-weight:600">${inr(tot.income)}</p></div>
     <div><span class="label">Out</span><p class="neg" style="font-weight:600">${inr(tot.spending)}</p></div><div><span class="label">Invested</span><p style="font-weight:600">${inr(tot.invested)}</p></div></section>
@@ -137,7 +140,7 @@ function transactions(root) {
     if (b?.hasAttribute('data-search')) { tstate.search = !tstate.search; if (!tstate.search) state.q = ''; transactions(root); return root.querySelector('.full-search')?.focus(); }
     if (b?.hasAttribute('data-kebab')) return menu(b, [
       { label: 'Export CSV', icon: icon('download'), disabled: !txs.length, onClick: () => exportCsv(`finora-transactions-${C.today()}`, txs) },
-      { label: 'Import from CSV', icon: icon('up'), onClick: () => importCsv() },
+      { label: 'Import from bank / CSV', icon: icon('up'), onClick: () => { location.hash = '#/more/import'; } },
       '-',
       { label: 'Manage recurring templates', icon: icon('repeat'), onClick: () => { location.hash = '#/money/recurring'; } },
       { label: 'Money settings', icon: icon('settings'), onClick: () => { location.hash = '#/money/settings'; } },
@@ -153,6 +156,7 @@ function transactions(root) {
     ]);
     if (b?.hasAttribute('data-filter')) return filterSheet(root);
     if (b?.hasAttribute('data-clrcat')) { tstate.cat = ''; return transactions(root); }
+    if (b?.hasAttribute('data-clrnoacc')) { tstate.noacc = false; return transactions(root); }
     if (b?.hasAttribute('data-selall')) { if (tstate.sel.size === txs.length) tstate.sel.clear(); else txs.forEach(t => tstate.sel.add(t.id)); return transactions(root); }
     if (b?.hasAttribute('data-clear')) { tstate.sel.clear(); return transactions(root); }
     if (b?.hasAttribute('data-bulkdel')) { const n = tstate.sel.size; if (await confirmBox(`Delete ${n} entr${n === 1 ? 'y' : 'ies'}? This can't be undone.`)) { tstate.sel.forEach(id => S.remove('Transactions', id)); tstate.sel.clear(); toast(`${n} deleted`); } return; }

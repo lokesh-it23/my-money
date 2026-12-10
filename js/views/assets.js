@@ -14,12 +14,14 @@ const accOpts = sel => options(C.activeAccounts().map(a => [a.id, a.name]), sel,
 /** Money that left an account to buy a holding: an Investment expense (or a hidden one for loans given). */
 function paidFrom(accountId, amount, date, asset, label) {
   if (!accountId || !(amount > 0)) return;
+  amount = Math.round(amount * C.fxRate(asset.currency || 'INR') / C.fxRate(S.get('Accounts', accountId)?.currency || 'INR') * 100) / 100;
   const lent = asset.asset_type === 'Loan Given';
   return S.add('Transactions', { date, type: 'Expense', category: lent ? 'Transfers & Remittance' : 'Investment', description: label || asset.name,
     amount, account_id: accountId, tags: `asset:${asset.id}`, source: 'One-off', exclude_reports: lent });
 }
 function creditTo(accountId, amount, date, asset, label) {
   if (!accountId || !(amount > 0)) return;
+  amount = Math.round(amount * C.fxRate(asset.currency || 'INR') / C.fxRate(S.get('Accounts', accountId)?.currency || 'INR') * 100) / 100;
   return S.add('Transactions', { date, type: 'Income', category: asset.asset_type === 'Loan Given' ? 'Self Transfer' : 'Investment Proceeds', description: label,
     amount, account_id: accountId, tags: `asset:${asset.id}`, source: 'One-off', exclude_reports: true });
 }
@@ -186,7 +188,7 @@ function tradeForm(a, kind) {
   let mode = 'total';
   sheet(title, `<p class="page-sub center" style="margin-top:-.25rem">${esc(a.name)}</p><form id="tf" class="form">
     ${hasUnits ? `<label>Units<input name="units" type="number" step="any" placeholder="0" required></label>` : ''}
-    <div class="row between" style="margin-top:.5rem"><span class="flabel" style="margin:0">${kind === 'buy' ? (loan ? 'Amount lent' : 'Total amount paid') : loan ? 'Amount received' : 'Total amount received'}</span>
+    <div class="row between" style="margin-top:.5rem"><span class="flabel" style="margin:0">${kind === 'buy' ? (loan ? 'Amount lent' : 'Total amount paid') : loan ? 'Amount received' : 'Total amount received'}${a.currency && a.currency !== 'INR' ? ` <b>(${esc(a.currency)})</b>` : ''}</span>
       ${hasUnits ? '<div class="seg small" style="margin:0"><button type="button" data-mode="total" class="on">Total</button><button type="button" data-mode="unit">Per unit</button></div>' : ''}</div>
     <input name="amount" type="number" step="any" placeholder="0" required style="margin-bottom:.5rem">
     <p class="xs muted" id="tf-calc"></p>
@@ -197,7 +199,8 @@ function tradeForm(a, kind) {
     <div class="row gap" style="justify-content:flex-end;margin-top:.75rem"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">${esc(title)}</button></div></form>`, { onMount(el, close) {
     const f = el.querySelector('#tf');
     const info = () => { if (!hasUnits) return; const u = Number(f.units.value) || 0, v = Number(f.amount.value) || 0;
-      el.querySelector('#tf-calc').textContent = u && v ? (mode === 'total' ? `≈ ₹${(v / u).toFixed(2)} per unit` : `Total ₹${(u * v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`) : ''; };
+      const sym = a.currency && a.currency !== 'INR' ? a.currency + ' ' : '₹', fx = C.fxRate(a.currency || 'INR'), tot = mode === 'total' ? v : u * v;
+      el.querySelector('#tf-calc').textContent = u && v ? (mode === 'total' ? `≈ ${sym}${(v / u).toFixed(2)} per unit` : `Total ${sym}${tot.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`) + (fx !== 1 ? ` · about ${inr(tot * fx)}` : '') : ''; };
     f.oninput = info;
     el.addEventListener('click', e => { const m = e.target.closest('[data-mode]')?.dataset.mode; if (m) { mode = m; el.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); info(); } });
     f.onsubmit = e => {

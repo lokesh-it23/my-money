@@ -182,7 +182,7 @@ if (typeof document !== 'undefined' && !window.__donutHover) {
     if (k && !e.target.closest('a,button')) donutFocus(box, box.classList.contains('hl') && box.querySelector('.on')?.dataset.k === k ? null : k); });
 }
 
-export const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#e2672a', 'Commodities': '#d4a20b', 'Cash & Savings': '#57606a',
+export const CLASS_COLORS = { 'Equity': '#2563eb', 'Debt': '#0d9488', 'Real Estate': '#ea580c', 'Commodities': '#ca8a04', 'Cash & Savings': '#475569',
   'Crypto': '#8e44ad', 'Alternatives': '#c2185b', 'Other': '#95a5a6' };
 export const PALETTE = ['#0f766e', '#3b6fe0', '#e2672a', '#d4a20b', '#8e44ad', '#c2185b', '#0f9d8a', '#57606a', '#95a5a6', '#a16207'];
 export const tabs = (list, active, base) => `<nav class="subnav">${list.map(([k, l]) => `<a href="${base}${k ? (base.includes('?') ? '&' : '?') + k : ''}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</nav>`;

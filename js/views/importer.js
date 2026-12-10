@@ -1,0 +1,277 @@
+// Import: bulk-add assets (broker holdings or the standard template) and income & expenses (bank statements or the standard CSV).
+// Files are read on the device; nothing is uploaded anywhere except into the user's own sheet.
+import * as S from '../store.js';
+import * as C from '../calc.js';
+import { inr, esc, toast, options } from '../ui.js';
+import { icon } from '../icons.js';
+
+const ui = { tab: 'assets', aMode: 'broker', update: true, broker: 'Zerodha', defCls: 'Stocks & Equity', tMode: 'bank', bank: 'HDFC Bank', preview: null };
+
+const BROKERS = {
+  Zerodha: 'Console → Portfolio → Holdings → Download (CSV or Excel). For mutual funds use Coin → Holdings → Download.',
+  Groww: 'Stocks: Profile → Reports → Holdings statement. Mutual funds: Profile → Reports → Mutual fund holdings (Excel).',
+  Upstox: 'Portfolio → Holdings → ⋯ → Download holdings (CSV).',
+  'Angel One': 'Portfolio → Holdings → Download (Excel).',
+  'ICICI Direct': 'Portfolio → Equity → Download (CSV).',
+  'HDFC Securities': 'Portfolio → Holdings → Export (Excel).',
+  Kuvera: 'Portfolio → ⋯ → Download holdings (CSV).',
+  'Dhan': 'Portfolio → Holdings → Download (CSV).',
+  'CAMS / KFintech': 'Download a Consolidated Account Statement (CAS) as Excel/CSV from camsonline.com or mfcentral.com.',
+  'Other / generic': 'Any CSV or Excel export with columns for name, quantity and either average price, invested or current value.',
+};
+const BANKS = {
+  'HDFC Bank': 'NetBanking → Accounts → Statement → choose period → Download as Excel/Delimited.',
+  SBI: 'YONO / OnlineSBI → Account statement → choose period → Download Excel.',
+  'ICICI Bank': 'Internet banking → Bank accounts → Statement → Download as XLS.',
+  'Axis Bank': 'Internet banking → Accounts → Statement → Download CSV/Excel.',
+  'Kotak Mahindra Bank': 'Net banking → Statement → Download CSV.',
+  'Other / generic': 'Any CSV or Excel statement with a date column and either amount or debit/credit columns.',
+};
+// Default class for template rows without a class column → [category, asset_type]
+const DEF_CLASS = { 'Stocks & Equity': ['Equity', 'Direct Stock'], 'Equity Funds': ['Equity', 'Equity Mutual Fund'], 'Gold & Silver': ['Commodities', 'Physical Gold / Silver'],
+  'FD & RD': ['Debt', 'Bank FD'], 'EPF / PPF / NPS': ['Debt', 'EPF / VPF'], 'Real Estate': ['Real Estate', 'Property'], 'Cash & Savings': ['Cash & Savings', 'Savings Account'],
+  International: ['Equity', 'Direct Stock'], Bonds: ['Debt', 'Bond / Debenture'], 'Debt Funds': ['Debt', 'Debt Mutual Fund'], 'Liquid Funds': ['Debt', 'Liquid Fund'],
+  Crypto: ['Crypto', 'Crypto Token'], 'Employer Stock': ['Equity', 'ESOP / RSU'], SSY: ['Debt', 'SSY'], 'Arbitrage Funds': ['Equity', 'Arbitrage Fund'], Commodities: ['Commodities', 'Digital (ETF / SGB / MF)'],
+  ULIP: ['Equity', 'ULIP'], 'Moneyback Insurance': ['Debt', 'Moneyback'], 'Endowment Plans': ['Debt', 'Endowment'], Other: ['Other', 'Other'] };
+
+// ── File reading ────────────────────────────────────────────────────
+export function parseCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  const sep = (text.split('\n')[0].match(/\t/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? '\t' : ',';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true; else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim()));
+}
+export function toIsoDate(s) {
+  if (typeof s === 'number' && s > 20000 && s < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + s * 864e5); return d.toISOString().slice(0, 10); }   // Excel serial date
+  s = String(s ?? '').trim(); let m;
+  const mon = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  if ((m = s.match(/^(\d{1,2})[\/\-. ](\d{1,2})[\/\-. ](\d{2,4})/))) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  if ((m = s.match(/^(\d{1,2})[\/\-. ]([A-Za-z]{3,4})[\/\-., ]+(\d{2,4})/)) && mon[m[2].toLowerCase()]) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${String(mon[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  return '';
+}
+async function loadXlsx() {
+  if (window.XLSX) return window.XLSX;
+  await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => bad(new Error('Could not load the Excel reader. Check your connection, or save the file as CSV.')); document.head.appendChild(s); });
+  return window.XLSX;
+}
+async function readRows(file) {
+  const n = file.name.toLowerCase();
+  if (n.endsWith('.pdf')) throw new Error('PDF statements can\'t be read here yet. Download the CSV or Excel version instead.');
+  if (n.endsWith('.xlsx') || n.endsWith('.xls')) {
+    const X = await loadXlsx(); const wb = X.read(await file.arrayBuffer(), { type: 'array' });
+    return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }).filter(r => r.some(x => String(x).trim()));
+  }
+  return parseCsv(await file.text());
+}
+const num = v => { if (typeof v === 'number') return v; const s = String(v ?? '').replace(/[₹$,\s]/g, '').replace(/^\((.*)\)$/, '-$1'); const x = parseFloat(s); return isNaN(x) ? 0 : x; };
+const norm = h => String(h ?? '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim();
+/** Finds the header row (broker and bank exports often start with a few lines of account info). */
+function findHeader(rows, keys) {
+  let best = 0, bi = 0;
+  rows.slice(0, 40).forEach((r, i) => { const hs = r.map(norm); const score = keys.filter(k => hs.some(h => k.some(w => h === w || h.startsWith(w + ' ')))).length; if (score > best) { best = score; bi = i; } });
+  return best >= 2 ? bi : -1;
+}
+const pick = (hs, ...alts) => { for (const a of alts) { const i = hs.findIndex(h => h === a); if (i >= 0) return i; } for (const a of alts) { const i = hs.findIndex(h => h.startsWith(a)); if (i >= 0) return i; } return -1; };
+
+// ── Asset parsing ───────────────────────────────────────────────────
+const A_NAME = ['instrument', 'symbol', 'stock name', 'scheme name', 'scheme', 'fund name', 'security name', 'security', 'company name', 'company', 'trading symbol', 'tradingsymbol', 'name', 'asset name', 'fund'];
+const A_QTY = ['qty', 'quantity', 'quantity available', 'units', 'balance units', 'shares', 'no of shares', 'holding quantity', 'free quantity'];
+const A_AVG = ['avg cost', 'average price', 'avg price', 'average buy price', 'average cost', 'buy avg', 'buy average', 'avg buy price', 'purchase nav', 'avg nav', 'average nav', 'avg trading price', 'purchase price', 'price per unit'];
+const A_INV = ['invested', 'invested value', 'buy value', 'invested amount', 'cost value', 'total investment', 'purchase value', 'investment value', 'amount invested', 'total invested', 'cost'];
+const A_CUR = ['cur val', 'current value', 'closing value', 'market value', 'present value', 'current market value', 'value', 'valuation', 'total value'];
+const A_LTP = ['ltp', 'closing price', 'current price', 'nav', 'last price', 'market price', 'current nav', 'close price', 'cmp'];
+function parseAssets(rows, defCls) {
+  const hi = findHeader(rows, [A_NAME, A_QTY, A_AVG, A_INV, A_CUR, A_LTP, ['isin']]);
+  if (hi < 0) throw new Error('Couldn\'t find the columns. The file needs at least a name column and quantity or value columns.');
+  const hs = rows[hi].map(norm);
+  const c = { name: pick(hs, ...A_NAME), qty: pick(hs, ...A_QTY), avg: pick(hs, ...A_AVG), inv: pick(hs, ...A_INV), cur: pick(hs, ...A_CUR), ltp: pick(hs, ...A_LTP), isin: pick(hs, 'isin'),
+    cls: pick(hs, 'asset class', 'class'), type: pick(hs, 'asset type', 'type', 'product type', 'category'), ccy: pick(hs, 'currency'), date: pick(hs, 'bought on', 'purchase date', 'date', 'investment date'),
+    rate: pick(hs, 'interest rate', 'rate'), mat: pick(hs, 'maturity date', 'maturity'), notes: pick(hs, 'notes', 'note', 'remarks'), ticker: pick(hs, 'ticker', 'code', 'scheme code') };
+  if (c.name < 0) throw new Error('No name column found (for example "Instrument", "Symbol", "Scheme Name" or "Name").');
+  const fundFile = hs.some(h => /scheme|fund|nav|folio/.test(h));
+  const [dCat, dType] = DEF_CLASS[defCls] || DEF_CLASS['Stocks & Equity'];
+  const out = [];
+  for (const r of rows.slice(hi + 1)) {
+    const name = String(r[c.name] ?? '').trim(); if (!name || /^(total|grand total)/i.test(name)) continue;
+    const qty = c.qty >= 0 ? num(r[c.qty]) : 0, avg = c.avg >= 0 ? num(r[c.avg]) : 0, ltp = c.ltp >= 0 ? num(r[c.ltp]) : 0;
+    let inv = c.inv >= 0 ? num(r[c.inv]) : 0, cur = c.cur >= 0 ? num(r[c.cur]) : 0;
+    if (!inv && qty && avg) inv = qty * avg; if (!cur && qty && ltp) cur = qty * ltp; if (!cur) cur = inv; if (!inv) inv = cur;
+    if (!cur && !inv) continue;
+    const isin = c.isin >= 0 ? String(r[c.isin]).trim() : '';
+    let cat = dCat, type = dType;
+    const tv = c.type >= 0 ? String(r[c.type]).trim() : '', cv = c.cls >= 0 ? String(r[c.cls]).trim() : '';
+    const known = Object.entries(C_TYPES()).find(([, ts]) => ts.includes(tv));
+    if (known) { cat = cv && C_TYPES()[cv]?.includes(tv) ? cv : known[0]; type = tv; }
+    else if (DEF_CLASS[cv] || DEF_CLASS[tv]) [cat, type] = DEF_CLASS[cv] || DEF_CLASS[tv];
+    else if (/^INF/i.test(isin) || fundFile || /fund|scheme|growth|direct plan|idcw/i.test(name)) {
+      if (/liquid|overnight|money market/i.test(name)) [cat, type] = ['Debt', 'Liquid Fund'];
+      else if (/gilt|debt|bond|corporate|duration|credit risk|banking & psu|psu/i.test(name)) [cat, type] = ['Debt', 'Debt Mutual Fund'];
+      else if (/arbitrage/i.test(name)) [cat, type] = ['Equity', 'Arbitrage Fund'];
+      else if (/hybrid|balanced|asset allocation|multi asset/i.test(name)) [cat, type] = ['Equity', 'Hybrid Mutual Fund'];
+      else if (/gold|silver/i.test(name)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
+      else [cat, type] = ['Equity', 'Equity Mutual Fund'];
+    } else if (/^INE/i.test(isin)) [cat, type] = /bees|etf/i.test(name) ? ['Equity', 'ETF'] : ['Equity', 'Direct Stock'];
+    out.push({ name, category: cat, asset_type: type, units: qty || '', avg_price: avg || (qty && inv ? inv / qty : ''), invested: Math.round(inv * 100) / 100, current_value: Math.round(cur * 100) / 100,
+      last_price: ltp || '', currency: c.ccy >= 0 && String(r[c.ccy]).trim() ? String(r[c.ccy]).trim().toUpperCase() : 'INR', bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
+      interest_rate: c.rate >= 0 ? num(r[c.rate]) || '' : '', maturity_date: c.mat >= 0 ? toIsoDate(r[c.mat]) : '', notes: c.notes >= 0 ? String(r[c.notes]).trim() : '',
+      ticker: c.ticker >= 0 && String(r[c.ticker]).trim() ? String(r[c.ticker]).trim() : '' });
+  }
+  return { rows: out, header: rows[hi] };
+}
+let _types = null; const C_TYPES = () => (_types ||= JSON.parse(JSON.stringify(window.__ASSET_TYPES || {})));
+
+// ── Transaction parsing ─────────────────────────────────────────────
+function parseTx(rows) {
+  const keys = [['date', 'txn date', 'transaction date', 'value date', 'tran date', 'posting date'], ['narration', 'description', 'details', 'remarks', 'particulars', 'transaction details'],
+    ['debit', 'withdrawal', 'withdrawal amt', 'withdrawal amount', 'dr', 'debit amount'], ['credit', 'deposit', 'deposit amt', 'deposit amount', 'cr', 'credit amount'], ['amount', 'amount inr', 'transaction amount'], ['balance', 'closing balance']];
+  const hi = findHeader(rows, keys); if (hi < 0) throw new Error('Couldn\'t find a date column and an amount (or debit/credit) column.');
+  const hs = rows[hi].map(norm);
+  const c = { date: pick(hs, ...keys[0]), desc: pick(hs, ...keys[1]), debit: pick(hs, ...keys[2]), credit: pick(hs, ...keys[3]), amt: pick(hs, ...keys[4]), type: pick(hs, 'type', 'dr cr', 'cr dr'),
+    cat: pick(hs, 'category'), acc: pick(hs, 'account'), tags: pick(hs, 'tags'), notes: pick(hs, 'notes', 'note') };
+  if (c.date < 0 || (c.amt < 0 && c.debit < 0 && c.credit < 0)) throw new Error('Need a date column and an amount (or debit/credit) column.');
+  const accByName = n => S.all('Accounts').find(a => a.name.toLowerCase() === String(n || '').trim().toLowerCase())?.id || '';
+  return rows.slice(hi + 1).map(r => {
+    let amount, type = c.type >= 0 ? String(r[c.type]).trim() : '';
+    if (c.amt >= 0) { amount = num(r[c.amt]); if (/^(dr|debit|d)$/i.test(type)) amount = -Math.abs(amount); else if (/^(cr|credit|c)$/i.test(type)) amount = Math.abs(amount); }
+    else amount = num(r[c.credit]) - num(r[c.debit]);
+    if (!['Expense', 'Income', 'Transfer'].includes(type)) type = amount < 0 ? 'Expense' : 'Income';
+    return { date: toIsoDate(r[c.date]), type, category: c.cat >= 0 ? String(r[c.cat]).trim() : '', description: c.desc >= 0 ? String(r[c.desc]).trim().replace(/\s+/g, ' ') : '', amount: Math.abs(amount),
+      account_id: c.acc >= 0 ? accByName(r[c.acc]) : '', tags: c.tags >= 0 ? String(r[c.tags]) : '', notes: c.notes >= 0 ? String(r[c.notes]) : '', source: 'Import' };
+  }).filter(t => t.date && t.amount > 0);
+}
+
+// ── Page ────────────────────────────────────────────────────────────
+const log = () => S.settingJSON('import_log', []);
+function addLog(kind, file, n) { const l = [{ kind, file, n, at: new Date().toISOString() }, ...log()].slice(0, 20); S.setSetting('import_log', JSON.stringify(l)); }
+
+export async function render(root) {
+  window.__ASSET_TYPES ||= (await import('../schema.js')).ASSET_TYPES;
+  const seg = (items, cur, attr, cls = '') => `<div class="seg ${cls}" style="margin:0">${items.map(([k, l]) => `<button data-${attr}="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const drop = (hint) => `<label class="dropzone" id="dz"><svg class="icon-svg i24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg><b>Drag &amp; drop your file here</b><span class="xs muted">or click to browse · ${hint}</span><input type="file" id="file" accept=".csv,.xlsx,.xls,.txt,.pdf" hidden></label>`;
+  const P = ui.preview;
+  let body;
+  if (ui.tab === 'assets') {
+    body = `${ui.update ? '<div class="note amber"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
+        : '<div class="note"><b>Append mode:</b> every row is added as a new asset, even if one with the same name already exists.</div>'}
+      <div style="margin:.875rem 0 .625rem">${seg([['broker', 'Import from Broker'], ['standard', 'Standard Import']], ui.aMode, 'am')}</div>
+      <div style="margin-bottom:.875rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber-seg')}</div>
+      ${ui.aMode === 'broker' ? `<section class="card"><b>Upload holdings file</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 500 rows')}</div>
+          <p class="xs muted" style="margin:0 0 .875rem">We work out the columns from the file, so most brokers and platforms work.</p>
+          <div class="row gap" style="border-top:1px solid var(--line);padding-top:.875rem"><span class="small">Broker</span><select id="broker" class="sel-inline">${options(Object.keys(BROKERS), ui.broker)}</select></div>
+          <details style="margin-top:.5rem"><summary class="small" style="color:var(--brand)">Where do I get this file from ${esc(ui.broker)}?</summary><p class="small muted">${esc(BROKERS[ui.broker])}</p></details></section>`
+      : `<section class="card"><b>Step 1: Download Template</b><p class="small muted">Download our CSV template with example entries, fill it in, and upload it below.</p>
+          <button class="btn ghost small" data-tpl>${icon('download', 'icon-svg i14')} Download CSV Template</button><p class="xs muted" style="margin:.625rem 0 0">Works with any asset class: Stocks &amp; Equity, Equity Funds, Gold &amp; Silver, FD &amp; RD, EPF / PPF / NPS, etc.</p></section>
+        <section class="card"><b>Step 2: Upload File</b><label class="small" style="display:block;margin:.75rem 0">Default Asset Class (for rows without a class column)<select id="defcls">${options(Object.keys(DEF_CLASS), ui.defCls)}</select></label>
+          ${drop('.csv, .xlsx · Max 500 rows')}</section>`}`;
+  } else {
+    body = `<div style="margin:.875rem 0">${seg([['bank', 'Import from Bank'], ['standard', 'Standard Import']], ui.tMode, 'tm')}</div>
+      ${ui.tMode === 'bank' ? `<section class="card"><b>Upload statement</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 2,000 rows')}</div>
+          <p class="xs muted" style="margin:0 0 .875rem">We work out the date, narration and debit/credit columns from the file.</p>
+          <div class="row gap" style="border-top:1px solid var(--line);padding-top:.875rem"><span class="small">Bank</span><select id="bank" class="sel-inline">${options(Object.keys(BANKS), ui.bank)}</select></div>
+          <label class="small" style="display:block;margin-top:.75rem">Add entries to account<select id="tacc">${options(C.activeAccounts().map(a => [a.id, a.name]), S.all('Accounts').find(a => a.is_default)?.id || '', { blank: 'No account' })}</select></label>
+          <details style="margin-top:.5rem"><summary class="small" style="color:var(--brand)">Where do I get this file from ${esc(ui.bank)}?</summary><p class="small muted">${esc(BANKS[ui.bank])}</p></details></section>`
+      : `<section class="card"><b>Step 1: Download Template</b><p class="small muted">Columns: date, type (Expense / Income / Transfer), category, description, amount, account, tags, notes.</p>
+          <button class="btn ghost small" data-tpltx>${icon('download', 'icon-svg i14')} Download CSV Template</button></section>
+        <section class="card"><b>Step 2: Upload File</b><div style="margin-top:.75rem">${drop('.csv, .xlsx · Max 2,000 rows')}</div></section>`}`;
+  }
+  const lg = log();
+  root.innerHTML = `<div style="margin-top:.75rem"><h1 style="margin:0">Import</h1><p class="page-sub">Bulk import assets, income &amp; expenses</p></div>
+    <div style="margin:.75rem 0">${seg([['assets', 'Assets'], ['tx', 'Income &amp; Expenses']], ui.tab, 'tab')}</div>
+    ${P ? previewHtml(P) : body}
+    <details class="card"><summary><b>Recent imports</b></summary>${lg.length ? lg.map(x => `<div class="kv small"><span>${esc(x.file)} <span class="xs muted">· ${x.kind === 'assets' ? 'assets' : 'transactions'}</span></span><span>${x.n} rows · ${new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('') : '<p class="small muted">none yet</p>'}</details>`;
+
+  const go = () => render(root);
+  root.onclick = e => {
+    const t = e.target.closest('[data-tab],[data-am],[data-up],[data-tm],[data-tpl],[data-tpltx],[data-cancel],[data-import],[data-all]'); if (!t) return;
+    const d = t.dataset;
+    if (d.tab) { ui.tab = d.tab; ui.preview = null; return go(); }
+    if (d.am) { ui.aMode = d.am; return go(); }
+    if (d.up) { ui.update = d.up === '1'; return go(); }
+    if (d.tm) { ui.tMode = d.tm; return go(); }
+    if ('tpl' in d) return download('finora-assets-template.csv', 'name,asset_class,asset_type,units,avg_price,invested,current_value,currency,bought_on,interest_rate,maturity_date,notes\nHDFC Bank,Equity,Direct Stock,10,1600,16000,17250,INR,2024-04-15,,,\nParag Parikh Flexi Cap Fund - Direct Growth,Equity,Equity Mutual Fund,250.5,62.4,15631,19200,INR,2023-06-01,,,\nSBI FD 3yr,Debt,Bank FD,,,100000,107300,INR,2024-01-10,7.1,2027-01-10,\nGold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01,,,24K\nPPF,Debt,PPF,,,250000,312000,INR,2019-04-01,7.1,2034-03-31,\n');
+    if ('tpltx' in d) return download('finora-transactions-template.csv', 'date,type,category,description,amount,account,tags,notes\n2026-12-01,Income,Salary,December salary,85000,HDFC Savings,,\n2026-12-02,Expense,Groceries,Big Basket,2350,HDFC Savings,,\n2026-12-03,Transfer,,To wallet,1000,HDFC Savings,,\n');
+    if ('cancel' in d) { ui.preview = null; return go(); }
+    if ('all' in d) { const on = !ui.preview.rows.every(r => r._on); ui.preview.rows.forEach(r => (r._on = on)); return go(); }
+    if ('import' in d) return doImport(go);
+  };
+  root.onchange = e => {
+    if (e.target.id === 'broker') { ui.broker = e.target.value; return go(); }
+    if (e.target.id === 'bank') { ui.bank = e.target.value; return go(); }
+    if (e.target.id === 'defcls') ui.defCls = e.target.value;
+    if (e.target.matches('[data-row]')) { ui.preview.rows[Number(e.target.dataset.row)]._on = e.target.checked; return go(); }
+    if (e.target.id === 'file' && e.target.files[0]) handle(e.target.files[0], go);
+  };
+  const dz = root.querySelector('#dz');
+  if (dz) { dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = () => dz.classList.remove('over');
+    dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) handle(e.dataTransfer.files[0], go); }; }
+}
+
+function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); }
+
+async function handle(file, go) {
+  try {
+    const rows = await readRows(file);
+    if (ui.tab === 'assets') {
+      const { rows: list } = parseAssets(rows, ui.aMode === 'standard' ? ui.defCls : 'Stocks & Equity');
+      if (!list.length) throw new Error('No holdings found in that file.');
+      if (list.length > 500) throw new Error('That file has more than 500 rows. Split it and import in parts.');
+      const existing = new Map(S.all('Assets').filter(a => a.status !== 'closed').map(a => [a.name.trim().toLowerCase(), a]));
+      list.forEach(r => { r._on = true; r._match = ui.update ? existing.get(r.name.toLowerCase())?.id || '' : ''; });
+      ui.preview = { kind: 'assets', file: file.name, rows: list };
+    } else {
+      const list = parseTx(rows); if (!list.length) throw new Error('No entries with a date and amount found in that file.');
+      if (list.length > 2000) throw new Error('That file has more than 2,000 rows. Split it and import in parts.');
+      const acc = document.querySelector('#tacc')?.value || '';
+      const seen = new Set(S.all('Transactions').map(t => `${t.date}|${t.amount}|${(t.description || '').toLowerCase()}`));
+      list.forEach(t => { if (!t.account_id) t.account_id = acc; t._dup = seen.has(`${t.date}|${t.amount}|${(t.description || '').toLowerCase()}`); t._on = !t._dup; });
+      ui.preview = { kind: 'tx', file: file.name, rows: list };
+    }
+    go();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+function previewHtml(P) {
+  const on = P.rows.filter(r => r._on).length;
+  if (P.kind === 'assets') {
+    const upd = P.rows.filter(r => r._on && r._match).length;
+    return `<section class="card"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+      <p class="small muted" style="margin:.25rem 0 .75rem">${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.</p>
+      <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Units</span><span>Value</span></div>
+      ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.name)}</span><span class="xs muted">${esc(r.asset_type)}${r._match ? ' · <b style="color:var(--amber)">updates existing</b>' : ''}</span></span>
+        <span class="small">${r.units ? Number(r.units).toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '-'}</span><span class="small"><b>${inr(r.current_value)}</b><span class="xs muted" style="display:block">inv ${inr(r.invested)}</span></span></label>`).join('')}</div>
+      <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${on ? '' : 'disabled'}>Import ${on} holding${on === 1 ? '' : 's'}</button></div></section>`;
+  }
+  const dup = P.rows.filter(r => r._dup).length, inc = P.rows.filter(r => r._on && r.type === 'Income').reduce((s, r) => s + r.amount, 0), exp = P.rows.filter(r => r._on && r.type === 'Expense').reduce((s, r) => s + r.amount, 0);
+  return `<section class="card"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+    <p class="small muted" style="margin:.25rem 0 .75rem">${P.rows.length} entries · <span class="pos">${inr(inc)} in</span> · <span class="neg">${inr(exp)} out</span>${dup ? ` · ${dup} look already imported (unticked)` : ''}. Categories are filled by your rules where they match.</p>
+    <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Description</span><span>Amount</span></div>
+    ${P.rows.slice(0, 300).map((t, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${t._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(t.description || t.category || t.type)}</span><span class="xs muted">${t.date}${t._dup ? ' · already imported?' : ''}</span></span>
+      <b class="small ${t.type === 'Income' ? 'pos' : ''}">${t.type === 'Income' ? '+' : '−'}${inr(t.amount, { full: true })}</b></label>`).join('')}${P.rows.length > 300 ? `<p class="hint center">…and ${P.rows.length - 300} more</p>` : ''}</div>
+    <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${on ? '' : 'disabled'}>Import ${on} entr${on === 1 ? 'y' : 'ies'}</button></div></section>`;
+}
+
+function doImport(go) {
+  const P = ui.preview, list = P.rows.filter(r => r._on);
+  if (P.kind === 'assets') {
+    let added = 0, updated = 0;
+    for (const r of list) {
+      const { _on, _match, ...a } = r;
+      if (_match) { const ex = S.get('Assets', _match); S.update('Assets', _match, { units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
+      else { const row = S.add('Assets', { ...a, geography: a.currency === 'INR' ? 'India' : 'Global', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
+        S.add('Trades', { asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position' }); added++; }
+    }
+    addLog('assets', P.file, list.length); toast(`${added} added${updated ? `, ${updated} updated` : ''}`);
+  } else {
+    for (const r of list) { const { _on, _dup, ...t } = r; S.add('Transactions', t); }
+    addLog('tx', P.file, list.length); toast(`${list.length} entries imported`);
+  }
+  ui.preview = null; go();
+}

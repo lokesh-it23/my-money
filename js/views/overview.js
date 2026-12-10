@@ -2,6 +2,7 @@ import * as S from '../store.js';
 import * as C from '../calc.js';
 import { inr, pct, esc, niceDate, sparkline, bar, toast, monthLabel } from '../ui.js';
 import { icon } from '../icons.js';
+import { lucide } from '../caticons.js';
 import { openTxForm } from './txform.js';
 import { dueBanner, reviewRecurring } from './money.js';
 
@@ -12,12 +13,39 @@ const ui = { wealthOpen: true, invOpen: true, goalsOpen: true, cls: 'All' };
 const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#e2672a', 'Commodities': '#d4a20b', 'Cash & Savings': '#57606a',
   'Crypto': '#8e44ad', 'Alternatives': '#c2185b', 'Other': '#95a5a6' };
 
+/** Data-quality nudges shown under Recent activity, like "Assign 1 expense to an account". */
+export function quickFixes() {
+  const d = new Set(JSON.parse(localStorage.getItem('mm_dismiss') || '[]')), out = [];
+  const noAcc = S.all('Transactions').filter(t => t.type !== 'Transfer' && !t.account_id && t.date >= C.addMonths(C.ym(), -2) + '-01' && t.source !== 'Import');
+  if (noAcc.length) out.push({ k: `fix:noacc:${noAcc.length}`, t: `Assign ${noAcc.length} ${noAcc.length === 1 ? 'entry' : 'entries'} to an account`, d: `${noAcc.length === 1 ? 'One entry' : noAcc.length + ' entries'} from the last 3 months ${noAcc.length === 1 ? "isn't" : "aren't"} linked to an account, so balances may be off.`, h: '#/money?noacc=1' });
+  const unc = S.all('Transactions').filter(t => t.type !== 'Transfer' && C.categoryOf(t) === 'Uncategorised');
+  if (unc.length) out.push({ k: `fix:unc:${unc.length}`, t: `Categorise ${unc.length} ${unc.length === 1 ? 'entry' : 'entries'}`, d: 'Uncategorised entries make budgets and insights less accurate.', h: '#/money?type=All&category=Uncategorised' });
+  const terms = C.activeLiabilities().filter(l => !C.loanTerms(l));
+  if (terms.length) out.push({ k: `fix:terms:${terms.map(l => l.id).join('')}`, t: `Add loan terms for ${terms[0].name}${terms.length > 1 ? ` and ${terms.length - 1} more` : ''}`, d: 'Principal, rate, start and due date unlock the payoff chart and schedule.', h: `#/wealth/loan/${terms[0].id}` });
+  const stale = C.activeAssets().filter(a => !a.ticker && !['Bank FD', 'Corporate FD', 'Recurring Deposit', 'Loan Given'].includes(a.asset_type) && a.updated_at && (Date.now() - new Date(a.updated_at)) / 864e5 > 90);
+  if (stale.length) out.push({ k: `fix:stale:${stale.length}`, t: `Update the value of ${stale.length} holding${stale.length === 1 ? '' : 's'}`, d: "Their value hasn't changed in over 3 months.", h: '#/wealth' });
+  return out.filter(f => !d.has(f.k)).slice(0, 3);
+}
+
+function asOfPop(btn) {
+  document.querySelector('.asof-pop')?.remove();
+  const at = Number(localStorage.getItem('mm_px_at') || 0), mins = at ? Math.round((Date.now() - at) / 6e4) : null;
+  const p = document.createElement('div'); p.className = 'asof-pop';
+  p.innerHTML = `<p>Values use the latest prices saved to your assets. Funds, stocks, crypto and currencies refresh automatically every few hours${mins != null ? ` (last ${mins < 60 ? mins + 'm' : Math.round(mins / 60) + 'h'} ago)` : ''}.</p><button class="link small" data-px>Refresh now</button>`;
+  document.body.appendChild(p);
+  const r = btn.getBoundingClientRect(); p.style.top = r.bottom + 6 + 'px'; p.style.right = Math.max(8, innerWidth - r.right) + 'px'; btn.classList.add('on');
+  const close = () => { p.remove(); btn.classList.remove('on'); document.removeEventListener('pointerdown', out, true); };
+  const out = e => { if (!p.contains(e.target) && e.target !== btn) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', out, true)); addEventListener('hashchange', close, { once: true });
+  p.querySelector('[data-px]').onclick = async () => { p.querySelector('[data-px]').textContent = 'Refreshing…'; const PX = await import('../prices.js'); const res = await PX.refreshAll({ force: true }); close(); toast(res?.stocksSkipped ? 'Fund, crypto and FX prices refreshed' : 'Prices refreshed'); };
+}
+
 /** Everything that changed lately: transactions, trades, new holdings and loans, snapshots. */
 export function activity(n = 5) {
   const amt = (v, sign = '') => sign + inr(Math.abs(Number(v) || 0)).replace('−', '');
   const ev = [];
-  for (const t of S.all('Transactions')) ev.push({ date: t.date, at: t.created_at || '', title: t.description || C.categoryOf(t), kind: t.type === 'Transfer' ? 'Transfer' : C.categoryOf(t) || t.type,
-    ic: icon(t.type === 'Income' ? 'down' : t.type === 'Transfer' ? 'swap' : 'up', 'icon-svg i16'), tone: t.type === 'Income' ? 'pos' : 'muted', amt: amt(t.amount, t.type === 'Income' ? '+ ' : t.type === 'Expense' ? '− ' : ''), attr: `data-tx="${t.id}"` });
+  for (const t of S.all('Transactions')) ev.push({ date: t.date, at: t.created_at || '', title: t.description || C.categoryOf(t), kind: t.type === 'Transfer' ? `${S.get('Accounts', t.account_id)?.name || ''} → ${S.get('Accounts', t.to_account_id)?.name || ''}` : S.get('Accounts', t.account_id)?.name || '',
+    ic: icon(t.type === 'Income' ? 'down' : t.type === 'Transfer' ? 'swap' : 'up', 'icon-svg i16'), tone: t.type === 'Income' ? 'pos' : t.type === 'Expense' ? 'neg' : 'muted', amt: amt(t.amount, t.type === 'Income' ? '+' : t.type === 'Expense' ? '−' : ''), attr: `data-tx="${t.id}"` });
   for (const tr of S.all('Trades')) { if (tr.note === 'Opening position' || tr.tx_id) continue; const a = S.get('Assets', tr.asset_id); if (!a) continue;
     const k = { buy: a.asset_type === 'Loan Given' ? 'Lent more' : 'Bought', sell: 'Sold', repay: 'Repayment received', dividend: 'Dividend' }[tr.kind] || tr.kind;
     ev.push({ date: tr.date, at: tr.created_at || '', title: `${k} · ${a.name}`, kind: Number(tr.units) ? `${Number(tr.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} units` : 'Trade',
@@ -64,7 +92,9 @@ function onboarding() {
 const TYPE_TONE = { 'Equity': ['var(--pos-weak)', 'var(--brand)'], 'Debt': ['var(--blue-weak)', 'var(--blue)'], 'Real Estate': ['color-mix(in srgb, #7b3f7a 14%, var(--card))', '#9a4f98'],
   'Commodities': ['var(--amber-weak)', 'var(--amber)'], 'Cash & Savings': ['var(--soft)', 'var(--muted)'], 'Crypto': ['color-mix(in srgb, #8e44ad 14%, var(--card))', '#8e44ad'] };
 export const typeTag = (cls, label) => { const [bg, fg] = TYPE_TONE[cls] || ['var(--soft)', 'var(--muted)']; return `<span class="type-tag" style="background:${bg};color:${fg}">${esc(label)}</span>`; };
-const relTime = iso => { const d = Math.round((new Date(C.today()) - new Date(iso)) / 864e5); return d <= 0 ? 'Today' : d === 1 ? '1d ago' : d < 30 ? `${d}d ago` : niceDate(iso); };
+const relTime = (iso, at = '') => {
+  if (at && iso === C.today()) { const m = Math.round((Date.now() - new Date(at)) / 6e4); if (m >= 0 && m < 1440) return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`; }
+  const d = Math.round((new Date(C.today()) - new Date(iso)) / 864e5); return d <= 0 ? 'Today' : d === 1 ? '1d ago' : d < 30 ? `${d}d ago` : niceDate(iso); };
 const secHead = (key, ic, title, right = '') => `<button class="sec-head" data-toggle="${key}">${icon('chev', 'icon-svg i16 chev')}<span class="${ic[1] || 'muted'}">${icon(ic[0], 'icon-svg i16')}</span>
   <span class="grow row gap"><span class="t truncate">${title}</span></span>${right}</button>`;
 
@@ -96,8 +126,8 @@ export function render(root) {
   const goals = S.all('Goals');
   const off = goals.filter(g => C.goalStatus(g).status === 'Off track').length;
   const mLabel = new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-  const clsRow = (k, v, max, color, href) => `<a class="cls-row" href="${href}"><div class="row"><span class="dot" style="background:${color};margin:0"></span><span class="grow truncate">${esc(k)}</span><span>${inr(v)}</span>${icon('up', 'icon-svg i12 muted')}</div>
-    <div class="bar thin"><span style="width:${v / max * 100}%;background:${color}" data-tip="${esc(k)}: ${inr(v)}"></span></div></a>`;
+  const clsRow = (k, v, max, color, href) => `<a class="cls-row" href="${href}"><div class="row"><span class="dot" style="background:${color};margin:0"></span><span class="grow truncate">${esc(k)}</span><span>${inr(v)}</span>${icon('up', 'icon-svg i12 muted go')}</div>
+    <div class="cls-bar"><span style="width:${max ? v / max * 100 : 0}%;background:${color}" data-tip="${esc(k)}: ${inr(v)} · ${pct(max ? v / max : 0)}"></span></div></a>`;
   const hold = C.activeAssets().filter(a => a.asset_type !== 'Loan Given');
   const holdCls = [...new Set(hold.map(a => a.category))];
   const shown = hold.filter(a => ui.cls === 'All' || a.category === ui.cls).sort((a, b) => C.assetValue(b) - C.assetValue(a)).slice(0, 6);
@@ -105,9 +135,9 @@ export function render(root) {
 
   root.innerHTML = `
   ${onboarding()}${dueBanner()}
-  <section class="card">
-    <div class="row between start" style="margin-bottom:.75rem"><span class="label">Net worth · ₹ INR</span><span class="xs muted">Values as of ${snapDate}</span></div>
-    <p class="big">${inr(w.netWorth)}</p>
+  <section class="card nw-card ${w.netWorth < 0 ? 'neg' : ''}">
+    <div class="row between start" style="margin-bottom:.75rem"><span class="label">Net worth · ₹ INR</span><button class="as-of" data-asof>Prices as of ${snapDate}</button></div>
+    <p class="big ${w.netWorth < 0 ? 'neg' : ''}">${inr(w.netWorth)}</p>
     ${change !== null ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">${prev2 && last === snaps.at(-1) ? 'between last 2 snapshots' : 'since last snapshot'}</span></div>`
       : '<div class="nw-change"><span class="xs muted">Take a snapshot to track change over time</span></div>'}
     ${series.length > 1 ? sparkline(series, 300, 80, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) : ''}
@@ -119,9 +149,9 @@ export function render(root) {
   <p class="label" style="margin:0 0 .5rem">Quick add</p>
   <div class="quick">
     <button data-act="expense"><span class="qi r">${icon('up')}</span>Expense</button>
-    <button data-act="income"><span class="qi g">${icon('down')}</span>Income</button>
     <a href="#/wealth?new=asset"><span class="qi b">${icon('coins')}</span>Asset</a>
-    <button data-act="snap"><span class="qi a">${icon('camera')}</span>Snapshot</button>
+    <a href="#/wealth?tab=insights&view=snapshots"><span class="qi a">${icon('camera')}</span>Snapshot</a>
+    <a href="#/more/import"><span class="qi g">${icon('download')}</span>Import</a>
   </div>
 
   <section class="card month3">
@@ -131,28 +161,34 @@ export function render(root) {
       <div><span class="label">Out</span><p class="val neg truncate">${inr(t.spending)}</p>${t.invested ? `<p class="xs pos" style="margin-top:.375rem">+ ${inr(t.invested)} invested</p>` : ''}</div>
       <div class="truncate"><span class="label">Saved</span><p class="val saved">${inr(t.saved)}</p></div>
     </div>
-    ${budgetTotal ? `<div class="row between xs" style="margin-top:1rem"><span class="muted">Budget used</span><span>${pct(t.spending / budgetTotal)} of ${inr(budgetTotal)}</span></div>${bar(t.spending / budgetTotal, t.spending > budgetTotal ? 'var(--neg)' : 'var(--brand)', `Spent: ${inr(t.spending)} of ${inr(budgetTotal)}`)}` : ''}
-    <div class="links"><a href="#/money/budget">${budgetTotal ? 'Budget' : 'Set a budget'} →</a><a href="#/money/recurring">Recurring →</a><a href="#/money/insights">Insights →</a></div>
+    ${(() => { const day = Number(C.today().slice(8)), days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
+      if (!budgetTotal) return `<a class="bud-line" href="#/money/budget" style="color:var(--muted)">No budget yet · set one →</a>`;
+      const used = t.spending / budgetTotal, pace = day / days, over = used > pace;
+      return `<div class="bud-track" data-tip="Spent ${inr(t.spending)} of ${inr(budgetTotal)} · day ${day} of ${days}"><span style="width:${Math.min(1, used) * 100}%;background:${over ? 'var(--neg)' : 'var(--brand)'}"></span><i style="left:${pace * 100}%"></i></div>
+        <a class="bud-line" href="#/money/budget" style="color:${over ? 'var(--neg)' : 'var(--brand)'}">Budget ${Math.round(used * 100)}% spent · day ${day}/${days} →</a>`; })()}
+    <div class="links"><a href="#/money/insights">Insights →</a></div>
   </section>
 
   <section class="card p0">
     <div class="row between base" style="padding:1rem 1rem .25rem"><span class="label">Recent activity</span><a class="arrow-link" href="#/more/activity">All →</a></div>
     ${recent.length ? `<ul class="list recent" style="padding:0 1rem .5rem">${recent.map(x => `<li ${x.attr}>
-      <span class="act-ic ${x.tone}">${x.ic}</span>
-      <div class="grow"><div class="truncate">${esc(x.title)}</div><span class="xs muted">${esc(x.kind)} · ${relTime(x.date)}</span></div>
+      <span class="act-ar ${x.tone}">${x.ic}</span>
+      <div class="grow" style="min-width:0"><div class="truncate">${esc(x.title)}</div><span class="xs muted">${x.kind ? esc(x.kind) + ' · ' : ''}${relTime(x.date, x.at)}</span></div>
       <b class="${x.tone === 'pos' ? 'pos' : ''}">${x.amt}</b></li>`).join('')}</ul>`
       : '<p class="muted small" style="padding:0 1rem 1rem">No entries yet.</p>'}
   </section>
+  ${(() => { const fx = quickFixes(); return fx.length ? `<section class="fixes"><h2 class="label">A few quick fixes</h2><ul>${fx.map(f => `<li><span class="brand">${lucide('info', 'icon-svg i16')}</span><div class="grow" style="min-width:0"><p>${esc(f.t)}</p><p class="xs muted fx-d">${esc(f.d)}</p></div>
+    <a class="fx-btn" href="${f.h}">Review →</a><button class="icon-btn" data-fix="${esc(f.k)}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></li>`).join('')}</ul></section>` : ''; })()}
 
   <section class="sec ${ui.wealthOpen ? '' : 'closed'}">${secHead('wealth', ['scale'], 'Wealth')}
     <div class="sec-body">
       <div class="split"><span style="flex:${assetShare}" data-tip="Assets: ${inr(w.assets)} · ${pct(assetShare)}"></span><span class="neg-bg" style="flex:${1 - assetShare}" data-tip="Liabilities: ${inr(w.liabilities)} · ${pct(1 - assetShare)}"></span></div>
       <div class="row between xs" style="margin-bottom:1.25rem"><span class="pos" style="text-transform:uppercase;letter-spacing:.05em">${pct(assetShare)} assets</span><span class="neg" style="text-transform:uppercase;letter-spacing:.05em">${pct(1 - assetShare)} liabilities</span></div>
       <div class="two-col" style="margin:0">
-        <div class="tint g"><div class="row between base" style="margin-bottom:.625rem"><a class="row gap" style="gap:.375rem;color:var(--muted)" href="#/wealth">${icon('trendup', 'icon-svg i14 pos')}<span class="label">Assets</span><span class="count micro">${classes.length}</span></a><b class="pos" style="font-size:1.25rem">${inr(w.assets)}</b></div>
-          ${classes.map(([k, v]) => clsRow(k, v, classes[0][1], CLASS_COLORS[k] || '#999', `#/wealth?cls=${encodeURIComponent(k)}`)).join('') || '<p class="muted small">No assets yet</p>'}</div>
-        <div class="tint r"><div class="row between base" style="margin-bottom:.625rem"><a class="row gap" style="gap:.375rem;color:var(--muted)" href="#/wealth?tab=liabilities">${icon('trenddown', 'icon-svg i14 neg')}<span class="label">Liabilities</span><span class="count micro">${liabs.length}</span></a><b class="neg" style="font-size:1.25rem">${inr(w.liabilities)}</b></div>
-          ${liabs.map(([k, v]) => clsRow(k, v, liabs[0][1], 'var(--neg)', '#/wealth?tab=liabilities')).join('') || '<p class="muted small">No liabilities</p>'}</div>
+        <div class="tint g"><div class="row between base" style="margin-bottom:.625rem"><a class="row gap" style="gap:.375rem;color:var(--muted)" href="#/wealth">${icon('trendup', 'icon-svg i14 pos')}<span class="label">Assets</span><span class="cnt">${classes.length}</span></a><b class="pos" style="font-size:1.25rem">${inr(w.assets)}</b></div>
+          ${classes.map(([k, v]) => clsRow(k, v, w.assets, CLASS_COLORS[k] || '#999', `#/wealth?cls=${encodeURIComponent(k)}`)).join('') || '<p class="muted small">No assets yet</p>'}</div>
+        <div class="tint r"><div class="row between base" style="margin-bottom:.625rem"><a class="row gap" style="gap:.375rem;color:var(--muted)" href="#/wealth?tab=liabilities">${icon('trenddown', 'icon-svg i14 neg')}<span class="label">Liabilities</span><span class="cnt">${liabs.length}</span></a><b class="neg" style="font-size:1.25rem">${inr(w.liabilities)}</b></div>
+          ${liabs.map(([k, v]) => clsRow(k, v, w.liabilities, 'var(--neg)', '#/wealth?tab=liabilities')).join('') || '<p class="muted small">No liabilities</p>'}</div>
       </div>
       <div class="links muted-links left"><a href="#/accounts">Accounts →</a><a href="#/wealth">All assets →</a><a href="#/wealth?tab=liabilities">All liabilities →</a></div>
     </div></section>
@@ -169,14 +205,14 @@ export function render(root) {
         : '<p class="muted small" style="padding:.75rem 1rem">No holdings yet. <a href="#/wealth?new=asset">Add an asset →</a></p>'}</div>
     </div></section>
 
-  <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals <span class="count">${goals.length}</span>`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
+  <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals</span><span class="count">${goals.length}`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
     <div class="sec-body" style="padding:0">
       ${goals.length ? goals.slice(0, 4).map(g => { const st = C.goalStatus(g); const yr = g.target_date ? new Date(g.target_date).getFullYear() : '';
-        return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span>${esc(g.icon || '🎯')}</span><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
+        return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
           <span class="small text3" style="white-space:nowrap">${inr(Number(g.target_amount))}${yr ? ' by ' + yr : ''}</span></div>
-          <div class="bar"><span style="width:${st.pct * 100}%;background:${st.status === 'Off track' ? '#b45309' : 'var(--pos)'}" data-tip="${esc(g.name)}: ${inr(st.current)} of ${inr(st.target)}"></span></div>
-          <div class="row between xs text3"><span>${pct(st.pct)} complete</span><span>${st.needed > 0 ? `invest ${inr(st.needed)} /mo` : 'on course'}</span></div></div>`; }).join('')
-        + '<div class="row" style="justify-content:flex-end;padding:.75rem 1rem"><a class="arrow-link" style="font-size:.75rem" href="#/more/goals">Manage →</a></div>'
+          <div class="bar"><span style="width:${Math.max(0, Math.min(1, st.pct)) * 100}%;background:${st.status === 'Off track' ? '#b45309' : 'var(--pos)'}" data-tip="${esc(g.name)}: ${inr(st.current)} of ${inr(st.target)}"></span></div>
+          <div class="row between xs text3"><span>${pct(Math.max(0, Math.min(1, st.pct)))} complete</span><span>${st.needed > 0 ? `invest ${inr(st.needed)} /mo` : 'on course'}</span></div></div>`; }).join('')
+        + '<div class="goal-manage"><a class="arrow-link" href="#/more/goals">Manage →</a></div>'
         : '<p class="muted small" style="padding:1rem">No goals yet. <a href="#/more/goals">Create one →</a></p>'}
     </div></section>`;
   root.onclick = e => {
@@ -186,6 +222,10 @@ export function render(root) {
     if (tg === 'goals') { ui.goalsOpen = !ui.goalsOpen; return render(root); }
     const cl = e.target.closest('[data-cls]')?.dataset.cls; if (cl) { ui.cls = cl; return render(root); }
     if (e.target.closest('[data-review]')) return reviewRecurring();
+    const fk = e.target.closest('[data-fix]')?.dataset.fix;
+    if (fk) { const d = new Set(JSON.parse(localStorage.getItem('mm_dismiss') || '[]')); d.add(fk); localStorage.setItem('mm_dismiss', JSON.stringify([...d])); return render(root); }
+    const ao = e.target.closest('[data-asof]');
+    if (ao) return asOfPop(ao);
     const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) return openAssetDetail(as);
     const gl = e.target.closest('[data-goal]')?.dataset.goal; if (gl) { location.hash = '#/more/goals'; return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
