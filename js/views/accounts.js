@@ -116,7 +116,7 @@ function adjust(a) {
 async function removeAccount(a) {
   const used = S.all('Transactions').filter(t => t.account_id === a.id || t.to_account_id === a.id).length;
   if (await confirmBox(used ? `${used} entries use this account. They will stay, but without an account. Archive instead if you just stopped using it.` : `Delete ${a.name}?`)) {
-    S.remove('Accounts', a.id); toast('Deleted'); goBack('#/accounts');
+    S.remove('Accounts', a.id); toast(`Deleted ${a.name}`); if (/\/accounts\/./.test(location.pathname)) goBack('#/accounts');
   }
 }
 

@@ -5,7 +5,14 @@ import { sheet, esc, toast, confirmBox, colorField, bindColorFields, menu } from
 import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 
-const EMOJIS = ['🙂', '👨‍👩‍👧', '👪', '👵', '👴', '🧒', '💑', '🏢', '💼', '🏠', '🎓', '🐷', '🌱', '⭐', '🚀', '🧾'];
+const EMOJI_GROUPS = [
+  ['People', ['🙂', '😎', '🧑', '👩', '👨', '🧒', '👧', '👦', '👶', '👵', '👴', '🧓', '👩‍💼', '👨‍💼', '👩‍🎓', '👨‍🎓']],
+  ['Family', ['👪', '👨‍👩‍👧', '👨‍👩‍👦', '👨‍👩‍👧‍👦', '👩‍👧', '👨‍👧', '💑', '👫', '💍', '🤝']],
+  ['Places & work', ['🏠', '🏡', '🏢', '🏦', '🏪', '🏭', '💼', '🎓', '🏥', '✈️', '🚗', '🛵']],
+  ['Money & goals', ['💰', '🐷', '💎', '📈', '🪙', '🧾', '🎯', '🏆', '🌱', '🚀', '⭐', '🔥']],
+  ['Fun', ['🐶', '🐱', '🦁', '🐼', '🦊', '🐯', '🌸', '🌈', '☀️', '🌙', '⚡', '🎵']],
+];
+const EMOJIS = EMOJI_GROUPS.flatMap(([, l]) => l);
 let list = null;                                        // last known profiles
 
 export const cached = () => list || (S.getBackend()?.cachedProfiles?.() || []);
@@ -67,8 +74,9 @@ function profileMenu(anchor, p, redraw, app) {
 function profileForm(p, app, redraw) {
   const isNew = !p; let emoji = p?.emoji || '👪';
   sheet(isNew ? 'New profile' : 'Edit profile', `<form class="form" id="pff">
-    <div class="row gap" style="align-items:center"><span id="pf-prev"></span><label class="grow" style="margin:0">Name *<input name="name" required maxlength="24" value="${esc(p?.name || '')}" placeholder="e.g. Family, Mom & Dad, Business"></label></div>
-    <p class="flabel">Picture</p><div class="pf-emojis">${EMOJIS.map(x => `<button type="button" data-e="${x}" class="${x === emoji ? 'on' : ''}">${x}</button>`).join('')}</div>
+    <div class="pf-top"><span id="pf-prev"></span><label class="grow" style="margin:0">Name *<input name="name" required maxlength="24" value="${esc(p?.name || '')}" placeholder="e.g. Family, Mom & Dad, Business"></label></div>
+    <p class="flabel">Picture</p><div class="pf-pics">${EMOJI_GROUPS.map(([g, l]) => `<p class="micro" style="margin:.5rem 0 .25rem">${g}</p><div class="pf-emojis">${l.map(x => `<button type="button" data-e="${x}" class="${x === emoji ? 'on' : ''}">${x}</button>`).join('')}</div>`).join('')}
+      <label class="pf-own">Or type any emoji or 2 letters<input name="own" maxlength="4" placeholder="e.g. 🎸 or LK" value="${EMOJIS.includes(emoji) ? '' : esc(emoji)}"></label></div>
     <p class="flabel">Colour</p>${colorField('color', p?.color || '#7c3aed')}
     ${isNew ? `<div class="tog-card"><label class="switch"><span><b>${lucide('copy', 'icon-svg i14')} Copy my categories & rules</b><span class="hint">From “${esc(current().name)}”. Accounts, money and assets always start empty.</span></span><input type="checkbox" class="toggle" name="copy" checked></label>
       <label class="switch"><span><b>${icon('check', 'icon-svg i14')} Switch to it now</b></span><input type="checkbox" class="toggle" name="go" checked></label></div>` : ''}
@@ -76,7 +84,8 @@ function profileForm(p, app, redraw) {
     const f = el.querySelector('#pff');
     const prev = () => { el.querySelector('#pf-prev').innerHTML = avatar({ emoji, color: f.color.value }, 'lg'); };
     prev(); bindColorFields(el, prev);
-    el.querySelector('.pf-emojis').onclick = e => { const b = e.target.closest('[data-e]'); if (!b) return; emoji = b.dataset.e; el.querySelectorAll('.pf-emojis button').forEach(x => x.classList.toggle('on', x === b)); prev(); };
+    el.querySelector('.pf-pics').onclick = e => { const b = e.target.closest('[data-e]'); if (!b) return; emoji = b.dataset.e; f.own.value = ''; el.querySelectorAll('.pf-emojis button').forEach(x => x.classList.toggle('on', x === b)); prev(); };
+    f.own.oninput = () => { const v = f.own.value.trim(); if (!v) return; emoji = /^[a-z]{1,2}$/i.test(v) ? v.toUpperCase() : v; el.querySelectorAll('.pf-emojis button').forEach(x => x.classList.remove('on')); prev(); };
     f.onsubmit = async e => {
       e.preventDefault(); const name = f.name.value.trim(); if (!name) return;
       const meta = { name, emoji, color: f.color.value }, btn = el.querySelector('#pf-save'); btn.disabled = true; btn.textContent = isNew ? 'Creating…' : 'Saving…';

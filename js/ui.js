@@ -64,8 +64,12 @@ export function sheet(title, bodyHtml, { onMount, center = false, sub = '' } = {
 
 export function confirmBox(message, okLabel = 'Delete') {
   return new Promise(resolve => {
-    const { el, close } = sheet('Are you sure?', `<p class="muted center" style="margin-top:0">${esc(message)}</p>
-      <div class="dlg-actions"><button class="btn ${okLabel === 'Delete' ? 'danger' : ''} full" id="cf-ok">${esc(okLabel)}</button><button class="btn ghost full" data-close>Cancel</button></div>`, { center: true });
+    // "Delete HDFC Savings? 21 entries use it…" → title "Delete HDFC Savings?" + the rest as the explanation.
+    const m = String(message).match(/^(.{0,90}?\?)\s*(.*)$/s), title = m ? m[1] : 'Are you sure?', body = m ? m[2] : message;
+    const danger = /delete|remove|stop|discard|clear|reset/i.test(okLabel + ' ' + title);
+    const ic = danger ? '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>' : '<svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
+    const { el, close } = sheet(title, `<div class="cf-ic ${danger ? '' : 'ok'}">${ic}</div><p class="cf-t">${esc(title)}</p>${body ? `<p class="cf-m">${esc(body)}</p>` : ''}
+      <div class="cf-acts"><button class="btn ghost" data-close>Cancel</button><button class="btn ${danger ? 'danger' : ''}" id="cf-ok">${esc(okLabel)}</button></div>`, { center: true });
     el.querySelector('#cf-ok').onclick = () => { resolve(true); close(); };
     el.addEventListener('click', e => { if (e.target.closest('[data-close]') || e.target === el) resolve(false); });
   });

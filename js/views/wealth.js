@@ -163,6 +163,18 @@ function assetAlloc(el) {
   } });
 }
 
+/** One line per portfolio, like separate India / US / Gold sheets: invested, value now, P&L, share. */
+function portfolioTable(list) {
+  const pick = a => a.category === 'Commodities' || /gold|silver/i.test(a.asset_type + ' ' + a.name) ? 'Gold & silver' : (a.geography || 'India') === 'India' ? 'India' : a.geography === 'USA' ? 'US' : 'International';
+  const g = {};
+  for (const a of list) { const k = pick(a), x = g[k] || (g[k] = { inv: 0, val: 0, n: 0 }); x.inv += C.assetInvested(a); x.val += C.assetValue(a); x.n++; }
+  const rows = Object.entries(g).sort((a, b) => b[1].val - a[1].val), T = rows.reduce((s, [, x]) => ({ inv: s.inv + x.inv, val: s.val + x.val }), { inv: 0, val: 0 });
+  if (rows.length < 2) return '';
+  const line = (k, x, b) => { const pl = x.val - x.inv; return `<tr${b ? ' class="tot"' : ''}><td>${esc(k)}${x.n ? ` <span class="xs muted">${x.n}</span>` : ''}</td><td>${inr(x.inv)}</td><td>${inr(x.val)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}<span class="xs" style="display:block">${x.inv ? pct(pl / x.inv, 1) : '—'}</span></td><td>${pct(x.val / (T.val || 1), 0)}</td></tr>`; };
+  return `<section class="card"><h2>Portfolios</h2><p class="muted small">Foreign holdings count at the rupee rate you paid, so their P&amp;L includes the currency move.</p>
+    <div class="tbl-wrap"><table class="pf-tbl"><thead><tr><th></th><th>Invested</th><th>Value</th><th>P&amp;L</th><th>Share</th></tr></thead><tbody>
+    ${rows.map(([k, x]) => line(k, x)).join('')}${line('Overall', { ...T, n: 0 }, true)}</tbody></table></div></section>`;
+}
 function geography(el, mode = 'All assets') {
   const list = C.activeAssets().filter(a => mode === 'All assets' || a.category === 'Equity');
   const total = list.reduce((s, a) => s + C.assetValue(a), 0) || 1;
@@ -172,6 +184,7 @@ function geography(el, mode = 'All assets') {
   const glob = list.filter(a => a.geography === 'Global').length;
   el.innerHTML = `
   <div class="seg small">${['All assets', 'Equity only'].map(m => `<button data-m="${m}" class="${m === mode ? 'on' : ''}">${m}</button>`).join('')}</div>
+  ${portfolioTable(list)}
   <section class="card"><h2>India vs International</h2>
     <div class="split"><span style="flex:${india};background:var(--brand)" data-tip="India: ${inr(india)}"></span><span style="flex:${total - india};background:#3b6fe0" data-tip="International: ${inr(total - india)}"></span></div>
     <div class="stat-grid"><div><p class="mid">${pct(india / total, 1)}</p><p class="small muted">India · ${inr(india)}</p></div><div><p class="mid">${pct((total - india) / total, 1)}</p><p class="small muted">International · ${inr(total - india)}</p></div></div></section>

@@ -95,7 +95,15 @@ export function assetValue(a) {
   }
   return v * fxRate(a.currency);
 }
-export const assetInvested = a => (Number(a.invested) || 0) * fxRate(a.currency);
+/** Average ₹ rate paid for a foreign holding: each buy at the rate on its own date (today's rate if a trade has none). */
+export function avgFx(a) {
+  if (!a.currency || a.currency === 'INR') return 1;
+  const now = fxRate(a.currency); let u = 0, i = 0;
+  for (const t of S.all('Trades')) if (t.asset_id === a.id && t.kind === 'buy') { const x = Number(t.amount) || 0; u += x; i += x * (Number(t.fx_rate) || now); }
+  return u ? i / u : now;
+}
+/** What you put in, in ₹ — foreign holdings at the rates you actually paid, so P&L includes the currency move. */
+export const assetInvested = a => (Number(a.invested) || 0) * avgFx(a);
 export const activeAssets = () => S.all('Assets').filter(a => a.status !== 'closed');
 export const activeLiabilities = () => S.all('Liabilities').filter(l => l.status !== 'closed');
 export function wealth() {
@@ -244,7 +252,7 @@ export function snapshotStats() {
 
 // ── XIRR (Newton + bisection fallback) ──────────────────────────────
 export function xirr(flows) {
-  const f = flows.filter(x => x.date && Number(x.amount)).map(x => ({ t: new Date(x.date), a: Number(x.amount) }));
+  const f = flows.filter(x => x.date && Number(x.amount)).map(x => ({ t: new Date(x.date), a: Number(x.amount) })).sort((x, y) => x.t - y.t);
   if (!f.some(x => x.a < 0) || !f.some(x => x.a > 0)) return null;
   const t0 = f[0].t;
   const npv = r => f.reduce((s, x) => s + x.a / Math.pow(1 + r, (x.t - t0) / (365 * 864e5)), 0);

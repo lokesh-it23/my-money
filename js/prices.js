@@ -43,16 +43,33 @@ export async function searchMF(q) {
   await Promise.all(out.flatMap(g => g.variants.slice(0, 4)).map(async v => { try { const q = await quoteMF(v.code); v.nav = q.price; v.date = q.date; } catch {} }));
   return out;
 }
-/** Stocks & ETFs: NSE list and US list shipped with the app (updated weekly by their maintainers). */
+/** Stocks & ETFs: NSE list and US list (stocks + ~6,000 ETFs) shipped with the app. Words can be in any order
+ *  ("invesco nasdaq 100", "nasdaq invesco"), symbols match exactly (QQQ, QQQM), and a Google Finance code
+ *  (LON:VUSA, TSE:7203, HKG:0700…) is offered as-is for any exchange in the world. */
+const EX_CUR = { NSE: ['INR', 'India'], BOM: ['INR', 'India'], NASDAQ: ['USD', 'USA'], NYSE: ['USD', 'USA'], NYSEARCA: ['USD', 'USA'], NYSEAMERICAN: ['USD', 'USA'], BATS: ['USD', 'USA'],
+  LON: ['GBP', 'UK'], ETR: ['EUR', 'Germany'], FRA: ['EUR', 'Germany'], EPA: ['EUR', 'France'], AMS: ['EUR', 'Netherlands'], BIT: ['EUR', 'Italy'], BME: ['EUR', 'Spain'], SWX: ['CHF', 'Switzerland'],
+  TSE: ['JPY', 'Japan'], HKG: ['HKD', 'Hong Kong'], SHA: ['CNY', 'China'], SHE: ['CNY', 'China'], TPE: ['TWD', 'Taiwan'], KRX: ['KRW', 'South Korea'], SGX: ['SGD', 'Singapore'],
+  ASX: ['AUD', 'Australia'], TSX: ['CAD', 'Canada'], TSXV: ['CAD', 'Canada'], JSE: ['ZAR', 'South Africa'], TADAWUL: ['SAR', 'Saudi Arabia'], CURRENCY: ['', ''], INDEXNSE: ['INR', 'India'] };
+export const exchangeInfo = code => EX_CUR[String(code).split(':')[0].toUpperCase()] || ['', 'Other'];
 export async function searchStocks(q) {
-  q = q.trim().toLowerCase(); if (q.length < 2) return [];
+  const raw = q.trim(); q = raw.toLowerCase(); if (q.length < 2) return [];
+  const out = [];
+  const m = raw.match(/^([A-Za-z]+):([A-Za-z0-9.\-&]+)$/);           // a Google Finance code typed directly
+  if (m) { const ex = m[1].toUpperCase(), sym = m[2].toUpperCase(), [cur, geo] = exchangeInfo(ex);
+    out.push({ sym, name: 'Google Finance code', ex, code: `${ex}:${sym}`, cur: cur || 'USD', geo: geo || 'Other', direct: true, sc: -1 }); }
   const [nse, us] = await Promise.all([loadList('nse'), loadList('us')]);
+  const words = q.replace(/[^a-z0-9& ]+/g, ' ').split(/\s+/).filter(Boolean);
   const score = (sym, name) => { const s = sym.toLowerCase(), n = name.toLowerCase();
-    return s === q ? 0 : s.startsWith(q) ? 1 : n.startsWith(q) ? 2 : n.includes(' ' + q) ? 3 : s.includes(q) || n.includes(q) ? 4 : 9; };
+    if (s === q) return 0; if (s.startsWith(q)) return 1; if (n.startsWith(q)) return 2; if (n.includes(' ' + q) || n.includes(q)) return 3;
+    if (words.length > 1 && words.every(w => n.includes(w) || s === w)) return 3.5;            // all words, any order
+    return s.includes(q) ? 4 : 9; };
   const a = nse.map(([s, n, k]) => ({ sym: s, name: n, ex: 'NSE', etf: k === 'F', code: `NSE:${s}`, cur: 'INR', geo: 'India', sc: score(s, n) }));
-  const b = us.map(([s, n, ex, cap]) => ({ sym: s, name: n, ex, code: `${ex}:${s}`, cur: 'USD', geo: 'USA', sc: score(s, n) + (cap > 10000 ? -0.5 : 0) }));
-  return [...a, ...b].filter(x => x.sc < 9).sort((x, y) => x.sc - y.sc || x.name.length - y.name.length).slice(0, 8);
+  const b = us.map(([s, n, ex, cap, k]) => ({ sym: s, name: n, ex, etf: k === 'F', code: `${ex}:${s}`, cur: 'USD', geo: 'USA', sc: score(s, n) - (cap > 10000 ? 0.5 : 0) - (cap > 500000 ? 0.3 : 0) }));
+  out.push(...[...a, ...b].filter(x => x.sc < 9).sort((x, y) => x.sc - y.sc || x.name.length - y.name.length).slice(0, 12));
+  return out;
 }
+/** Look a Google Finance code up through your sheet: { price, currency, name } or null. */
+export async function checkCode(code) { const q = await quoteStocks([code]); const r = q[code]; return r && (r.price > 0 || r.name) ? r : null; }
 export async function searchCrypto(q) {
   if (q.trim().length < 2) return [];
   const r = await json(`${CG}/search?query=${encodeURIComponent(q.trim())}`);
@@ -85,6 +102,15 @@ export async function quoteStocks(codes) {
   if (!codes.length || !b?.quotes) return {};
   return b.quotes(codes);
 }
+/** ₹ per 1 unit of `cur` on a past date (European Central Bank reference rate, via frankfurter.app). Cached. */
+export async function fxOn(cur, date) {
+  if (!cur || cur === 'INR') return 1;
+  if (!date || date >= C.today()) return C.fxRate(cur);
+  const k = `mm_fx_${cur}_${date}`, hit = Number(localStorage.getItem(k)); if (hit > 0) return hit;
+  const r = await json(`https://api.frankfurter.app/${date}?from=${encodeURIComponent(cur)}&to=INR`);
+  const v = Number(r.rates?.INR); if (!(v > 0)) throw new Error('No rate for that date');
+  localStorage.setItem(k, String(v)); return v;
+}
 /** ₹ per unit of each currency. */
 export async function fxRates() {
   const r = await json('https://open.er-api.com/v6/latest/INR');
@@ -99,10 +125,11 @@ const failed = () => { try { return JSON.parse(localStorage.getItem(failKey) || 
 export async function findLink(a) {
   const kind = /\bfund\b|scheme/i.test(a.name) && !/etf|bees/i.test(a.name) ? 'mf' : linkKind(a.asset_type);
   if (kind === 'stock' || (!kind && /^INE/i.test(a.isin || ''))) {
-    const sym = String(a.name).trim().toUpperCase().replace(/-(E|BE|BZ|SM|ST)$/, '');
-    const nse = await loadList('nse'), hit = nse.find(([s]) => s === sym);
-    if (hit) return { ticker: `NSE:${hit[0]}`, currency: 'INR', geography: a.geography || 'India' };
-    return null;
+    const sym = String(a.name).trim().toUpperCase().replace(/-(E|BE|BZ|SM|ST)$/, ''), nm = String(a.name).trim().toLowerCase();
+    const [nse, us] = await Promise.all([loadList('nse'), loadList('us')]);
+    const inNse = () => { const h = nse.find(([s]) => s === sym) || nse.find(([, n]) => n.toLowerCase() === nm); return h && { ticker: `NSE:${h[0]}`, currency: 'INR', geography: a.geography || 'India' }; };
+    const inUs = () => { const h = us.find(([s]) => s === sym) || us.find(([, n]) => n.toLowerCase() === nm || n.toLowerCase().replace(/[.,]/g, '') === nm.replace(/[.,]/g, '')); return h && { ticker: `${h[2]}:${h[0]}`, currency: 'USD', geography: a.geography || 'USA' }; };
+    return (a.currency && a.currency !== 'INR') || /usa|us\b/i.test(a.geography || '') ? inUs() || inNse() || null : inNse() || inUs() || null;
   }
   if (kind === 'mf') {
     const q = String(a.name).replace(/\s*-\s*(direct|regular)?\s*plan.*$/i, '').replace(/\b(direct|growth|option|plan|idcw)\b/gi, '').replace(/\s+/g, ' ').trim();
@@ -136,6 +163,7 @@ export async function refreshOne(a) {
   if (src === 'AMFI') q = await quoteMF(a.ticker.slice(5), a.isin);
   else if (src === 'CG') q = (await quoteCrypto([a.ticker.slice(3)]))[a.ticker.slice(3)];
   else { if (!S.getBackend()?.quotes) throw new Error('Share & ETF prices update when signed in with Google'); q = (await quoteStocks([a.ticker]))[a.ticker]; }
+  if (q?.currency === 'GBX') q = { ...q, price: q.price / 100, currency: 'GBP' };
   if (!(q?.price > 0)) throw new Error('No price came back — try again in a moment');
   S.update('Assets', a.id, { last_price: q.price, price_at: q.date || C.today(), current_value: Math.round(Number(a.units) * q.price * 100) / 100 });
   return q;
@@ -153,18 +181,30 @@ export function refreshAll({ force = false } = {}) {
     const res = { updated: 0, failed: 0, stocksSkipped: 0 };
     try {
       const rates = await fxRates();
-      const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR'];
+      const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK'];
       const manual = S.settingJSON('fx_manual', {});   // rates the user typed in stay as they set them
       S.setSetting('fx_rates', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k] || manual[k]).map(k => [k, manual[k] || rates[k]]))));
       S.setSetting('fx_live', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k]).map(k => [k, rates[k]]))));
       S.setSetting('fx_at', new Date().toISOString());
     } catch { res.failed++; }
+    // More precise, near-live rates from Google Finance (same source as Google search) when signed in.
+    try {
+      if (S.getBackend()?.quotes) {
+        const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW'];
+        const q = await quoteStocks(keep.map(c => `CURRENCY:${c}INR`)), manual = S.settingJSON('fx_manual', {});
+        const live = { ...S.settingJSON('fx_live', {}) }; for (const c of keep) { const v = q[`CURRENCY:${c}INR`]?.price; if (v > 0) live[c] = Math.round(v * 10000) / 10000; }
+        S.setSetting('fx_live', JSON.stringify(live));
+        S.setSetting('fx_rates', JSON.stringify({ ...S.settingJSON('fx_rates', {}), ...Object.fromEntries(Object.entries(live).filter(([c]) => !manual[c])) }));
+        S.setSetting('fx_src', 'Google Finance');
+      }
+    } catch {}
     try { await linkAll(); } catch {}
     const linked = C.activeAssets().filter(a => a.ticker && Number(a.units) > 0);
     const apply = (a, q) => {
+      if (q?.currency === 'GBX') q = { ...q, price: q.price / 100, currency: 'GBP' };   // London quotes come in pence
       if (!(q?.price > 0)) { res.failed++; return; }
       const patch = { last_price: q.price, price_at: q.date || C.today(), current_value: Math.round(Number(a.units) * q.price * 100) / 100 };
-      if (q.currency && q.currency !== a.currency && ['INR', 'USD', 'EUR', 'GBP'].includes(q.currency)) patch.currency = q.currency;
+      if (q.currency && q.currency !== a.currency && /^[A-Z]{3}$/.test(q.currency)) patch.currency = q.currency;
       if (Math.abs(Number(a.last_price) - q.price) > 1e-9 || a.price_at !== patch.price_at) { S.update('Assets', a.id, patch); res.updated++; }
     };
     await Promise.all(linked.filter(a => sourceOf(a.ticker) === 'AMFI').map(async a => { try { apply(a, await quoteMF(a.ticker.slice(5), a.isin)); } catch { res.failed++; } }));

@@ -118,9 +118,12 @@ const pick = (hs, ...alts) => { for (const a of alts) { const i = hs.findIndex(h
 const A_NAME = ['instrument', 'symbol', 'stock', 'scrip name', 'scrip', 'stock name', 'scheme name', 'scheme', 'fund name', 'security name', 'security', 'company name', 'company', 'trading symbol', 'tradingsymbol', 'name', 'asset name', 'fund'];
 const A_QTY = ['qty', 'quantity', 'quantity available', 'available qty', 'total quantity', 'net qty', 'position', 'units', 'balance units', 'shares', 'no of shares', 'holding quantity', 'free quantity'];
 const A_AVG = ['avg cost', 'average price', 'avg price', 'average buy price', 'average cost', 'buy avg', 'buy average', 'avg buy price', 'purchase nav', 'avg nav', 'average nav', 'avg trading price', 'purchase price', 'price per unit'];
-const A_INV = ['invested', 'invested value', 'buy value', 'invested amount', 'cost value', 'total investment', 'purchase value', 'investment value', 'amount invested', 'total invested', 'cost'];
+const A_INV = ['invested', 'invested value', 'buy value', 'invested amount', 'cost value', 'total investment', 'purchase value', 'investment value', 'amount invested', 'total invested', 'cost basis', 'cost'];
 const A_CUR = ['cur val', 'current value', 'closing value', 'market value', 'present value', 'current market value', 'value', 'valuation', 'total value'];
 const A_LTP = ['ltp', 'closing price', 'previous closing price', 'prev close', 'current price', 'nav', 'last price', 'market price', 'current nav', 'close price', 'cmp', 'last traded price', 'mark price', 'close'];
+// Platforms whose exports are in another currency when the file has no currency column.
+const BROKER_CCY = { Vested: 'USD', 'Interactive Brokers': 'USD' };
+const GEO = c => ({ INR: 'India', USD: 'USA', GBP: 'UK', EUR: 'Europe', JPY: 'Japan', HKD: 'Hong Kong', SGD: 'Singapore', CAD: 'Canada', AUD: 'Australia', CNY: 'China', TWD: 'Taiwan' }[c] || 'Global');
 function parseAssets(rows, defCls) {
   const hi = findHeader(rows, [A_NAME, A_QTY, A_AVG, A_INV, A_CUR, A_LTP, ['isin']]);
   if (hi < 0) throw new Error('Couldn\'t find the columns. The file needs at least a name column and quantity or value columns.');
@@ -147,7 +150,7 @@ function parseAssets(rows, defCls) {
     else if (DEF_CLASS[cv] || DEF_CLASS[tv]) [cat, type] = DEF_CLASS[cv] || DEF_CLASS[tv];
     else [cat, type] = guessClass(name, isin, hint, fundFile, [cat, type]);
     out.push({ name, category: cat, asset_type: type, units: qty || '', avg_price: avg || (qty && inv ? inv / qty : ''), invested: Math.round(inv * 100) / 100, current_value: Math.round(cur * 100) / 100,
-      last_price: ltp || '', currency: c.ccy >= 0 && String(r[c.ccy]).trim() ? String(r[c.ccy]).trim().toUpperCase() : 'INR', bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
+      last_price: ltp || '', currency: c.ccy >= 0 && /^[A-Z]{3}$/i.test(String(r[c.ccy]).trim()) ? String(r[c.ccy]).trim().toUpperCase() : (BROKER_CCY[ui.broker] || 'INR'), bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
       interest_rate: c.rate >= 0 ? num(r[c.rate]) || '' : '', maturity_date: c.mat >= 0 ? toIsoDate(r[c.mat]) : '', notes: c.notes >= 0 ? String(r[c.notes]).trim() : '',
       ticker: c.ticker >= 0 && String(r[c.ticker]).trim() ? String(r[c.ticker]).trim() : '', isin: /^IN[EF]/i.test(isin) ? isin.toUpperCase() : '' });
   }
@@ -194,30 +197,40 @@ const TRADEBOOKS = {
 const TRADEBOOK = TRADEBOOKS.Zerodha;
 
 // ── Trade history (tradebook) ───────────────────────────────────────
-function parseTrades(rows) {
+/** Also reads a hand-kept sheet like your old Google Sheets: one tab per holding, its name in the first cell, rows of
+ *  Date · (Exchange rate) · Invested amount · Units · Price — buys as negative amounts, no buy/sell column needed. */
+function parseTrades(rows, sheetName = '') {
   const keys = [['trade date', 'date', 'order execution time', 'transaction date', 'trade_date', 'execution date and time', 'execution date', 'order date', 'trade time'], ['trade type', 'type', 'buy sell', 'transaction type', 'side', 'action', 'order type', 'transaction description', 'transaction'], ['quantity', 'qty', 'units', 'shares'],
-    ['price', 'nav', 'trade price', 'rate', 'average price', 'execution price'], ['symbol', 'tradingsymbol', 'stock name', 'scheme name', 'scheme', 'fund name', 'company', 'instrument', 'security name', 'name', 'scrip']];
+    ['price', 'nav', 'trade price', 'rate', 'average price', 'execution price', 'share price', 'price per unit', 'share price unit'], ['symbol', 'tradingsymbol', 'stock name', 'scheme name', 'scheme', 'fund name', 'company', 'instrument', 'security name', 'name', 'scrip']];
   const hi = findHeader(rows, keys); if (hi < 0) throw new Error('Couldn\'t find trade columns. A tradebook needs date, buy/sell, quantity and price.');
   const hs = rows[hi].map(norm);
-  const c = { date: pick(hs, ...keys[0]), side: pick(hs, ...keys[1]), qty: pick(hs, ...keys[2]), price: pick(hs, ...keys[3]), name: pick(hs, ...keys[4]), isin: pick(hs, 'isin'), amt: pick(hs, 'amount', 'value', 'trade value'),
-    id: pick(hs, 'trade id', 'trade_id', 'order id'), seg: pick(hs, 'segment', 'instrument type', 'series'), st: pick(hs, 'order status', 'status') };
-  if (c.date < 0 || c.qty < 0 || c.name < 0 || c.side < 0) throw new Error('Need date, buy/sell, quantity and name columns.');
+  const c = { date: pick(hs, ...keys[0]), side: pick(hs, ...keys[1]), qty: pick(hs, ...keys[2]), price: pick(hs, ...keys[3]), name: pick(hs, ...keys[4]), isin: pick(hs, 'isin'), amt: pick(hs, 'amount', 'value', 'trade value', 'invested amount', 'investment amount'),
+    id: pick(hs, 'trade id', 'trade_id', 'order id'), seg: pick(hs, 'segment', 'instrument type', 'series'), st: pick(hs, 'order status', 'status'), ccy: pick(hs, 'currency'), fx: pick(hs, 'exchange rate', 'fx rate', 'conversion rate', 'exchange rate inr') };
+  if (c.date < 0 || c.qty < 0) throw new Error('Need at least a date and a quantity (units) column.');
+  // No name column: the holding's name is the title above the table (first cell), else the tab name.
+  const title = c.name < 0 ? (rows.slice(0, hi).flat().find(x => String(x ?? '').trim() && !/^\d/.test(String(x))) || sheetName) : '';
+  if (c.name < 0 && !title) throw new Error('Need a name column (or the holding\'s name above the table).');
+  const amtSigned = c.amt >= 0 && rows.slice(hi + 1, hi + 30).some(r => num(r[c.amt]) < 0);   // buys written as negative amounts
   const out = [];
   for (const r of rows.slice(hi + 1)) {
-    const name = String(r[c.name] ?? '').trim().replace(/-(E|BE|BZ|SM|ST|IV|GB)$/, ''), side = String(r[c.side] ?? '').trim().toLowerCase();
+    const name = (c.name >= 0 ? String(r[c.name] ?? '') : String(title)).trim().replace(/-(E|BE|BZ|SM|ST|IV|GB)$/, '');
+    let side = c.side >= 0 ? String(r[c.side] ?? '').trim().toLowerCase() : '';
+    if (!side) { const u = num(r[c.qty]), a = c.amt >= 0 ? num(r[c.amt]) : 0; side = amtSigned ? (a < 0 ? 'buy' : a > 0 ? 'sell' : '') : u > 0 ? 'buy' : u < 0 ? 'sell' : ''; }
     if (!name || /^total/i.test(name)) continue;
     if (c.st >= 0 && /cancel|reject|fail|pending/i.test(String(r[c.st] ?? ''))) continue;   // only executed orders
     const kind = /^(b|buy|purchase|sip|bought|switch in|subscription)/.test(side) ? 'buy' : /^(s|sell|sold|redemption|redeem|switch out)/.test(side) ? 'sell' : null; if (!kind) continue;
     const q = Math.abs(num(r[c.qty])); let p = c.price >= 0 ? num(r[c.price]) : 0; const amt = c.amt >= 0 ? Math.abs(num(r[c.amt])) : 0; if (!p && amt && q) p = amt / q;
     const date = toIsoDate(r[c.date]); if (!q || !p || !date) continue;
-    out.push({ name, isin: c.isin >= 0 && /^IN[EF]/i.test(String(r[c.isin])) ? String(r[c.isin]).trim().toUpperCase() : '', kind, units: q, price: p, date, tid: c.id >= 0 ? String(r[c.id] ?? '').trim() : '', seg: c.seg >= 0 ? String(r[c.seg] ?? '') : '' });
+    const ccy = c.ccy >= 0 && /^[A-Z]{3}$/i.test(String(r[c.ccy]).trim()) ? String(r[c.ccy]).trim().toUpperCase() : c.fx >= 0 && num(r[c.fx]) > 1 ? 'USD' : (BROKER_CCY[ui.broker] || 'INR');
+    out.push({ name, isin: c.isin >= 0 && /^IN[EF]/i.test(String(r[c.isin])) ? String(r[c.isin]).trim().toUpperCase() : '', kind, units: q, price: p, date, tid: c.id >= 0 ? String(r[c.id] ?? '').trim() : '', seg: c.seg >= 0 ? String(r[c.seg] ?? '') : '',
+      ccy, fx: c.fx >= 0 ? Math.abs(num(r[c.fx])) || '' : '' });
   }
   return out;
 }
 /** Groups trades by holding and works out what will change. */
 function planTrades(trades) {
   const live = S.all('Assets').filter(a => a.status !== 'closed' || true), groups = new Map();
-  for (const t of trades) { const k = t.isin || normName(t.name); if (!groups.has(k)) groups.set(k, { name: t.name, isin: t.isin, seg: t.seg, trades: [] }); groups.get(k).trades.push(t); }
+  for (const t of trades) { const k = t.isin || normName(t.name); if (!groups.has(k)) groups.set(k, { name: t.name, isin: t.isin, seg: t.seg, ccy: 'INR', trades: [] }); const g0 = groups.get(k); g0.trades.push(t); if (t.ccy && t.ccy !== 'INR') g0.ccy = t.ccy; }
   return [...groups.values()].map(g => {
     g.trades.sort((x, y) => x.date.localeCompare(y.date));
     const a = ui.update ? findExisting({ name: g.name, isin: g.isin, category: guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg))[0] }, live) : null;
@@ -334,10 +347,9 @@ export async function render(root) {
       ${lg.length ? `<div class="imp-log">${(ui.logAll ? lg : lg.slice(0, 3)).map(x => { const sub = x.sub || (x.kind === 'assets' ? 'holdings' : 'tx');
         const [ic, label, unit] = { holdings: ['layers', 'Holdings', 'holding'], trades: ['repeat', 'Trade history', 'trade'], tx: ['receipt', 'Income & expenses', 'entr'] }[sub] || ['layers', 'Import', 'row'];
         const d = new Date(x.at), today = new Date().toDateString() === d.toDateString();
-        return `<div class="imp-log-row"><span class="il-ic">${lucide(ic, 'icon-svg i14')}</span><span class="grow" style="min-width:0"><b class="truncate" style="display:block;font-weight:500">${esc(x.file)}</b>
-          <span class="xs muted">${label} · ${x.n} ${unit === 'entr' ? (x.n === 1 ? 'entry' : 'entries') : unit + (x.n === 1 ? '' : 's')}</span></span>
-          <span class="xs muted" style="text-align:right;white-space:nowrap">${today ? 'Today' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}<br>${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span></div>`; }).join('')}</div>
-        ${lg.length > 3 ? `<button class="btn ghost small full" data-logall style="margin-top:.625rem">${ui.logAll ? 'Show last 3' : `Show all ${lg.length} imports`}</button>` : ''}` : ''}</details>`;
+        return `<div class="imp-log-row"><span class="il-ic ${sub}">${lucide(ic, 'icon-svg i16')}</span><span class="grow" style="min-width:0"><b class="truncate" style="display:block;font-weight:500">${esc(x.file)}</b>
+          <span class="il-meta"><span>${label}</span><span class="dotsep">${x.n} ${unit === 'entr' ? (x.n === 1 ? 'entry' : 'entries') : unit + (x.n === 1 ? '' : 's')}</span><span class="dotsep">${today ? 'Today' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span></span></span></div>`; }).join('')}</div>
+        ${lg.length > 3 ? `<button class="il-more" data-logall>${ui.logAll ? 'Show last 3' : `Show all ${lg.length} imports`}</button>` : ''}` : ''}</details>`;
 
   const go = () => render(root);
   root.onclick = e => {
@@ -371,7 +383,15 @@ export async function render(root) {
 }
 
 /** After an import: link the holdings to live prices (NSE / AMFI) and fetch today's price. */
-async function linkPrices() { try { const PX = await import('../prices.js'); const n = await PX.linkAll(); await PX.refreshAll({ force: true }); if (n) toast(`Live prices linked for ${n} holding${n === 1 ? '' : 's'}`); } catch {} }
+/** Foreign trades without an exchange rate get the rate on their own date (ECB reference via frankfurter.app). */
+async function fillFx() {
+  try { const PX = await import('../prices.js');
+    const todo = S.all('Trades').filter(t => !Number(t.fx_rate) && ['buy', 'sell', 'dividend'].includes(t.kind)).map(t => [t, S.get('Assets', t.asset_id)]).filter(([, a]) => a && a.currency && a.currency !== 'INR').slice(0, 300);
+    let n = 0; for (const [t, a] of todo) { try { const v = await PX.fxOn(a.currency, t.date); if (v > 0) { S.update('Trades', t.id, { fx_rate: Math.round(v * 10000) / 10000 }); n++; } } catch { break; } }
+    if (n) toast(`Exchange rates added to ${n} foreign trade${n === 1 ? '' : 's'}`);
+  } catch {}
+}
+async function linkPrices() { fillFx(); try { const PX = await import('../prices.js'); const n = await PX.linkAll(); await PX.refreshAll({ force: true }); if (n) toast(`Live prices linked for ${n} holding${n === 1 ? '' : 's'}`); } catch {} }
 function counts(root) {
   const P = ui.preview; if (!P) return; const on = P.rows.filter(r => r._on).length, upd = P.rows.filter(r => r._on && r._match).length;
   if (P.kind === 'trades') { const nT = P.rows.filter(r => r._on).reduce((s2, r) => s2 + r.fresh.length, 0), b = root.querySelector('[data-import]'); if (b) { b.disabled = !nT; b.textContent = `Import ${nT} trade${nT === 1 ? '' : 's'}`; } const all = root.querySelector('[data-all]'); if (all) all.checked = on === P.rows.length; return; }
@@ -419,7 +439,7 @@ async function handle(file, go) {
     if (!sheets.length) throw new Error('That file is empty.');
     if (ui.tab === 'assets' && ui.aMode === 'trades') {
       let trades = [], errs = [];
-      for (const sh of sheets) { try { trades.push(...parseTrades(sh.rows)); } catch (e) { errs.push(e.message); } }
+      for (const sh of sheets) { try { trades.push(...parseTrades(sh.rows, sh.name)); } catch (e) { errs.push(`${sh.name}: ${e.message}`); } }
       if (!trades.length) throw new Error(errs[0] || 'No buy or sell trades found in that file.');
       if (trades.length > 5000) throw new Error('That file has more than 5,000 trades. Import one year at a time.');
       ui.preview = { kind: 'trades', file: file.name, rows: planTrades(trades), n: trades.length };
@@ -487,8 +507,8 @@ function doImport(go) {
         let id = g.asset, target = null;
         if (id) { const a = S.get('Assets', id); target = { units: a.units, invested: a.invested, avg_price: a.avg_price }; if (!a.isin && g.isin) S.update('Assets', id, { isin: g.isin }); }
         else { const [category, asset_type] = guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg));
-          id = S.add('Assets', { name: g.name, isin: g.isin, category, asset_type, units: 0, invested: 0, current_value: 0, currency: 'INR', geography: 'India', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: g.from }).id; made++; }
-        for (const t of g.fresh) { S.add('Trades', { asset_id: id, date: t.date, kind: t.kind, units: t.units, price: t.price, amount: Math.round(t.units * t.price * 100) / 100, account_id: '', note: 'Imported from tradebook' }); n++; }
+          id = S.add('Assets', { name: g.name, isin: g.isin, category, asset_type, units: 0, invested: 0, current_value: 0, currency: g.ccy || 'INR', geography: GEO(g.ccy || 'INR'), status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: g.from }).id; made++; }
+        for (const t of g.fresh) { S.add('Trades', { asset_id: id, date: t.date, kind: t.kind, units: t.units, price: t.price, amount: Math.round(t.units * t.price * 100) / 100, account_id: '', note: 'Imported from tradebook', fx_rate: t.fx || '' }); n++; }
         rebuildFromTrades(id, target);
       }
     });
@@ -504,7 +524,7 @@ function doImport(go) {
         if (_match) { const ex = S.get('Assets', _match), hasHistory = S.all('Trades').some(t => t.asset_id === _match && t.note === 'Imported from tradebook');
           if (hasHistory) { if (a.isin && !ex.isin) S.update('Assets', _match, { isin: a.isin }); rebuildFromTrades(_match, { units: a.units || ex.units, invested: a.invested, avg_price: a.avg_price }); if (a.last_price) S.update('Assets', _match, { last_price: a.last_price, current_value: Math.round(Number(S.get('Assets', _match).units) * a.last_price * 100) / 100 }); updated++; continue; }
           S.update('Assets', _match, { isin: ex.isin || a.isin || '', units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
-        else { const row = S.add('Assets', { ...a, geography: a.currency === 'INR' ? 'India' : 'Global', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
+        else { const row = S.add('Assets', { ...a, geography: GEO(a.currency), status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
           trades.push({ asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position' }); added++; }
       }
       trades.forEach(t => S.add('Trades', t));   // after the assets, so each table goes to the sheet in one request

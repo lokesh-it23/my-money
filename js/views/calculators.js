@@ -1,4 +1,4 @@
-// 10 financial calculators. Everything runs on the device; nothing is saved.
+// Financial calculators. Everything runs on the device; nothing is saved.
 import * as C from '../calc.js';
 import { inr, esc, lineChart } from '../ui.js';
 
@@ -45,6 +45,15 @@ const CALCS = {
     calc({ cost, infl, years, rate }) { const fv = cost * Math.pow(1 + infl / 100, years), r = rate / 1200, n = years * 12;
       const sip = n ? (r ? fv * r / ((Math.pow(1 + r, n) - 1) * (1 + r)) : fv / n) : fv;
       return { main: ['Future cost', rs(fv)], rows: [['Monthly SIP needed', rs(sip)], ['Lumpsum needed today', rs(fv / Math.pow(1 + rate / 100, years))]] }; } },
+  goalplan: { group: 'Planning', name: 'Goal Planner', desc: 'Today\'s cost, inflation and years → the amount you\'ll need, the SIP for it, and what that SIP grows to if returns are better.',
+    inputs: [['cost', 'Cost today (₹)', 1000000], ['years', 'Years to goal', 10], ['infl', 'Inflation (% / yr, 8 if unsure)', 8], ['rate', 'Expected return (% / yr)', 10], ['custom', 'Lucky case return (%)', 16], ['round', 'Round SIP up to (₹)', 1000]],
+    calc({ cost, years, infl, rate, custom, round }) {
+      const fv = cost * Math.pow(1 + infl / 100, years), n = Math.round(years * 12), R = Math.max(1, round || 1);
+      const r = rate / 1200, sip = Math.ceil((n ? (r ? fv * r / (Math.pow(1 + r, n) - 1) : fv / n) : fv) / R) * R;   // same as CEILING(FV·r/((1+r)^n − 1), 1000)
+      const grow = pc => { const q = pc / 1200; return q ? sip * (Math.pow(1 + q, n) - 1) / q : sip * n; };            // = −FV(pc/12, n, SIP)
+      const rows = [['Monthly SIP needed', rs(sip)], ['Total you put in', rs(sip * n)]];
+      for (const pc of [...new Set([12, 14, custom].filter(x => x > 0))]) rows.push([`If you get ${f(pc, 1)}%, it grows to`, rs(grow(pc))]);
+      return { main: ['Amount needed then', rs(fv)], rows }; } },
   retirement: { group: 'Planning', name: 'Retirement Calculator', desc: 'The corpus you need and the SIP to reach it.',
     inputs: [['age', 'Current age', 24], ['ret', 'Retirement age', 60], ['life', 'Life expectancy', 85], ['exp', 'Monthly expense today (₹)', 40000],
       ['infl', 'Inflation (% / yr)', 6], ['pre', 'Return before retirement (%)', 11], ['post', 'Return after retirement (%)', 7], ['have', 'Savings already invested (₹)', 500000]],

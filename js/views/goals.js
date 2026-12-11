@@ -92,6 +92,15 @@ export function openGoalForm(existing = null) {
   } });
 }
 
+/** Time left like a sheet's DATEDIF: "1 yr 2 mo", "5 mo 12 days", "9 days". */
+function timeLeft(date) {
+  if (!date) return '';
+  const now = new Date(C.today()), end = new Date(date); if (end <= now) return 'date passed';
+  let m = (end.getFullYear() - now.getFullYear()) * 12 + end.getMonth() - now.getMonth(); if (end.getDate() < now.getDate()) m--;
+  const mid = new Date(now); mid.setMonth(mid.getMonth() + m); const d = Math.round((end - mid) / 864e5);
+  const y = Math.floor(m / 12), mo = m % 12;
+  return [y && `${y} yr`, mo && `${mo} mo`, !y && d && `${d} day${d === 1 ? '' : 's'}`].filter(Boolean).join(' ') + ' left';
+}
 export function goalCard(g) {
   const p = goalProgress(g), yr = g.target_date ? new Date(g.target_date).getFullYear() : '—';
   const sp = Math.max(0, Math.min(1, p.savePct));
@@ -99,8 +108,9 @@ export function goalCard(g) {
     <div class="row gap"><span class="goal-emo">${esc(g.icon || '🎯')}</span><div class="grow" style="min-width:0"><b class="truncate" style="display:block">${esc(g.name)}</b><span class="xs muted">by ${yr} · ${esc(trackLabel(g.track_by))}</span></div>
       <span class="badge-st ${p.status === 'Off track' ? 'off' : 'on'}">${esc(p.status)}</span></div>
     <div class="row between xs" style="margin-top:.75rem"><span class="muted">Savings</span><span><b>${pct(Math.max(0, p.savePct))}</b> <span class="muted">${inr(p.current)} of ${inr(p.target)}</span></span></div>
+    ${p.target > p.current ? `<div class="xs muted" style="text-align:right;margin-top:-.125rem">${inr(p.target - p.current)} still to invest</div>` : ''}
     <div class="bar" style="height:6px;margin:.25rem 0 .5rem"><span style="width:${sp * 100}%;background:${p.tone === 'pos' ? 'var(--pos)' : 'var(--brand)'}" data-tip="Saved ${inr(p.current)} of ${inr(p.target)}"></span></div>
-    <div class="row between xs"><span class="muted">Time</span><span><b>${pct(p.timePct)}</b> <span class="muted">${p.yearsLeft >= 1 ? p.yearsLeft.toFixed(1) + ' yrs left' : Math.ceil(p.yearsLeft * 12) + ' mo left'}</span></span></div>
+    <div class="row between xs"><span class="muted">Time</span><span><b>${pct(p.timePct)}</b> <span class="muted">${esc(timeLeft(g.target_date)) || '—'}</span></span></div>
     <div class="bar" style="height:6px;margin:.25rem 0 .625rem"><span style="width:${p.timePct * 100}%;background:var(--muted)" data-tip="${pct(p.timePct)} of the time gone"></span></div>
     <p class="xs ${p.tone}" style="margin:0">${esc(p.tip)}</p></div>`;
 }

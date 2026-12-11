@@ -9,7 +9,7 @@ export const TABS = {
   Recurring: ["id", "type", "description", "category", "amount", "account_id", "frequency", "start_date", "end_date", "active", "asset_id", "last_generated", "tags", "notes", "created_at", "updated_at"],
   Budgets: ["id", "month", "category", "amount", "created_at", "updated_at"],
   Snapshots: ["id", "date", "net_worth", "total_assets", "total_liabilities", "breakdown", "note", "created_at", "updated_at"],
-  Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id"],
+  Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id", "fx_rate"],
   SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day"],
   Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order", "icon", "color"],
   Rules: ["id", "contains", "category", "created_at", "updated_at"],
