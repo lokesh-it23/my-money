@@ -3,7 +3,7 @@ import { applyCustomClasses } from './types.js';
 import * as S from './store.js';
 import * as google from './backend-google.js';
 import * as demo from './backend-demo.js';
-import { APP_NAME } from './config.js';
+import { APP_NAME, APP_VERSION } from './config.js';
 import { esc, toast, privacy, togglePrivacy } from './ui.js';
 import { icon, LOGO } from './icons.js';
 import { openTxForm } from './views/txform.js';
@@ -202,3 +202,20 @@ else if (mode === 'google' && google.currentUser()) { startGoogle(); if (back?.n
 else loginScreen();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Updates: the browser may keep app files for up to 10 minutes (and longer where service workers can't run).
+// Ask the server which release is live; if it's newer than this page, fetch every file fresh and reload once.
+async function checkUpdate() {
+  try {
+    const txt = await fetch('sw.js', { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
+    const live = (txt.match(/finora-v\d+/) || [])[0]; if (!live || live === APP_VERSION) return;
+    if (sessionStorage.getItem('mm_upd') === live) return;                 // already tried this release in this tab
+    sessionStorage.setItem('mm_upd', live);
+    const files = JSON.parse((txt.match(/const FILES = (\[[^\]]*\])/) || [])[1] || '[]');
+    await Promise.all(files.map(f => fetch(f, { cache: 'reload' }).catch(() => {})));
+    if (document.querySelector('.sheet-wrap')) { toast('A new version is ready — it loads next time you open the app'); return; }
+    location.reload();
+  } catch {}
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
