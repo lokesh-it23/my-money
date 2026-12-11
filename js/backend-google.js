@@ -289,7 +289,11 @@ async function ensurePricesTab() {
   tabIds.Prices = r.replies[0].addSheet.properties.sheetId;
 }
 /** codes like "NSE:RELIANCE", "NASDAQ:AAPL" → { code: { price, currency, name } } */
-export async function quotes(codes) {
+let quoteQueue = Promise.resolve();
+export function quotes(codes) {   // one at a time: every call rewrites the same Prices tab
+  const run = quoteQueue.then(() => quotesNow(codes)); quoteQueue = run.catch(() => {}); return run;
+}
+async function quotesNow(codes) {
   codes = [...new Set(codes)].filter(c => /^[A-Z.]+:[^"\\]+$/i.test(c)).slice(0, 300);
   if (!codes.length) return {};
   await ensurePricesTab();

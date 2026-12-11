@@ -72,6 +72,9 @@ export function openAssetForm(existing = null, preset = {}) {
     <div class="grid2"><label><span id="af-cur-l">Current value *</span><input name="current_value" type="number" step="any" value="${esc(a.current_value)}" placeholder="Total value"></label>
       <label><span id="af-inv-l">Total invested</span><input name="invested" type="number" step="any" value="${esc(a.invested)}"></label></div>
     <p class="hint" id="af-inv-h" style="margin-top:-.25rem"></p>
+    ${existing ? '' : `<div class="fx-box" id="af-fx" hidden><div class="row between"><b class="small">Exchange rate</b><span class="xs muted" id="af-fx-src">on the purchase date</span></div>
+      <label class="amt-in" style="margin-top:.5rem"><span class="nowrap" id="af-fx-l">1 USD = ₹</span><input name="fx" inputmode="decimal" autocomplete="off" aria-label="Exchange rate"></label>
+      <p class="xs muted" id="af-fx-inr" style="margin:.375rem 0 0"></p></div>`}
     <div id="af-loan" hidden><p class="flabel">Borrower &amp; dates</p><label>Who owes you<input name="counterparty" value="${esc(a.counterparty)}"></label>
       <div class="grid2"><label>Expected back by<input type="date" name="expected_back" value="${esc(a.expected_back)}"></label><label>Interest rate (%)<input name="loan_rate" type="number" step="any" value="${t === 'Loan Given' ? esc(a.interest_rate) : ''}"></label></div></div>
     ${existing ? '' : `<label id="af-from"><span id="af-from-l">Paid from (optional)</span><select name="paid_from">${accOpts('')}</select><span class="hint" style="margin:0">Pick an account to deduct what you paid. Skip it for something you already owned.</span></label>`}
@@ -142,6 +145,31 @@ export function openAssetForm(existing = null, preset = {}) {
       if (e.target.closest('[data-change]')) { if (existing) el.querySelector('#af-sel').hidden = !el.querySelector('#af-sel').hidden; else { close(); setTimeout(() => openAddPicker('asset'), 260); } }
       if (e.target.closest('[data-saveadd]')) { again = true; f.requestSubmit(); }
     });
+    // Foreign holding: rupee rate on the purchase date (editable), like "Invested (₹) = Invested ($) × rate" in a sheet.
+    const fxBox = el.querySelector('#af-fx'); let fxEdited = false;
+    const fxShow = () => {
+      if (!fxBox) return; const c = f.currency.value, inv = Number(f.invested.value) || (Number(f.units.value) * Number(f.avg_price.value)) || 0, r = Number(f.fx.value);
+      fxBox.hidden = !c || c === 'INR'; if (fxBox.hidden) return;
+      el.querySelector('#af-fx-l').textContent = `1 ${c} = ₹`;
+      el.querySelector('#af-inv-l').textContent = `Total invested (${c})`; el.querySelector('#af-cur-l').textContent = `Current value (${c}) *`;
+      el.querySelector('#af-fx-inr').innerHTML = inv && r ? `${c} ${inv.toLocaleString('en-IN', { maximumFractionDigits: 2 })} × ₹${r} = <b>${inr(inv * r, { full: true })}</b> invested` : 'Type the amount to see it in rupees.';
+    };
+    const fxLoad = async () => {
+      if (!fxBox) return; const c = f.currency.value; if (!c || c === 'INR') return fxShow();
+      const d = f.bought_on.value || C.today(), src = el.querySelector('#af-fx-src');
+      if (!fxEdited) f.fx.value = Math.round(C.fxRate(c) * 100) / 100;
+      src.textContent = 'checking…';
+      try { const v = await PX.fxOn(c, d); if (!fxEdited) f.fx.value = Math.round(v * 100) / 100; src.textContent = d >= C.today() ? 'today · live' : `on ${niceDate(d)}`; }
+      catch { src.textContent = 'today\'s rate (offline)'; }
+      fxShow();
+    };
+    if (fxBox) {
+      f.currency.addEventListener('change', () => { fxEdited = false; fxLoad(); });
+      f.bought_on.addEventListener('change', () => { fxEdited = false; fxLoad(); });
+      f.fx.addEventListener('input', () => { fxEdited = true; fxShow(); });
+      ['invested', 'units', 'avg_price'].forEach(n => f[n].addEventListener('input', () => setTimeout(fxShow)));
+      fxLoad();
+    }
     f.units.addEventListener('input', () => { if (type.value === 'Physical Gold / Silver' && f.units.value && f.avg_price.value) f.invested.value = Math.round(f.units.value * f.avg_price.value * 100) / 100; });
     f.avg_price.addEventListener('input', () => f.units.dispatchEvent(new Event('input')));
     f.onsubmit = e => {
@@ -172,8 +200,9 @@ export function openAssetForm(existing = null, preset = {}) {
       if (existing) { S.update('Assets', existing.id, d); toast('Asset updated'); }
       else {
         const row = S.add('Assets', { ...d, status: 'active', realized_gain: 0 });
-        const txId = paidFrom(paid, Number(d.invested), d.bought_on || C.today(), row)?.id || '';
-        S.add('Trades', { asset_id: row.id, date: d.bought_on || C.today(), kind: 'buy', units: d.units || '', price: d.avg_price || '', amount: Number(d.invested) || 0, account_id: paid || '', note: 'Opening position', tx_id: txId });
+        const fxR = d.currency && d.currency !== 'INR' ? Number(fd.fx) || C.fxRate(d.currency) : '';
+        const txId = paidFrom(paid, Number(d.invested), d.bought_on || C.today(), row, undefined, fxR || undefined)?.id || '';
+        S.add('Trades', { asset_id: row.id, date: d.bought_on || C.today(), kind: 'buy', units: d.units || '', price: d.avg_price || '', amount: Number(d.invested) || 0, account_id: paid || '', note: 'Opening position', tx_id: txId, fx_rate: fxR });
         toast('Asset added successfully');
       }
       close();
@@ -321,7 +350,7 @@ export function renderAssetPage(root, id) {
     ${fxCard}
     <section class="card"><p class="label" style="margin-bottom:.75rem">Details</p><div class="det-grid">${det.map(([k, x]) => `<div><span class="micro">${esc(k)}</span><p>${esc(x)}</p></div>`).join('')}</div></section>
     ${!tradable && !trades.some(t => t.note !== 'Opening position') ? '' : `<section class="card p0"><p class="label" style="padding:1rem 1rem .25rem">Trades</p>${trades.map(t => `<div class="tx-row ${t.tx ? '' : 'tap'}" ${t.tx ? '' : `data-trow="${t.id}"`}><div class="grow"><span class="cat-chip ${t.kind === 'sell' || t.kind === 'repay' ? 'a' : t.kind === 'dividend' ? 'g' : 'b'}">${esc(t.kind.toUpperCase())}</span> <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase()}</span>${t.note === 'Opening position' ? ' <span class="xs muted">· first purchase</span>' : ''}
-        <div class="xs muted" style="margin-top:.25rem">${Number(t.units) ? `${Number(t.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} × ${priv(Number(t.price))}` : ''}${foreignA && Number(t.fx_rate) ? ` · ₹${Number(t.fx_rate).toFixed(2)}/${esc(a.currency)}` : ''}${t.note && t.note !== 'Opening position' ? (Number(t.units) ? ' · ' : '') + esc(t.note) : ''}${t.account_id && S.get('Accounts', t.account_id) ? ' · ' + esc(S.get('Accounts', t.account_id).name) : ''}${Number(t.gain) ? ` · <span class="${t.gain >= 0 ? 'pos' : 'neg'}">${inr(t.gain, { sign: true })} realised</span>` : ''}</div></div>
+        <div class="xs muted" style="margin-top:.25rem">${Number(t.units) ? `${Number(t.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} × ${priv(Number(t.price))}` : ''}${foreignA && Number(t.fx_rate) ? ` · ₹${Number(t.fx_rate).toFixed(2)}/${esc(a.currency)}` : ''}${t.note && t.note !== 'Opening position' ? (Number(t.units) ? ' · ' : '') + esc(t.note) : ''}${t.account_id && S.get('Accounts', t.account_id) ? ' · ' + esc(S.get('Accounts', t.account_id).name) : ''}${Number(t.gain) ? ` · <span class="${t.gain >= 0 ? 'pos' : 'neg'}">${inr(t.gain, { sign: true })} realised</span>` : ''}${t.kind === 'buy' && Number(t.units) && pxNow && !privacy.hidden ? (() => { const pl = Number(t.units) * pxNow - (Number(t.amount) || 0); return ` · <span class="${pl >= 0 ? 'pos' : 'neg'}" data-tip="These units at today's price minus what you paid">${pl >= 0 ? '+' : '−'}${foreignA ? `${esc(a.currency)} ${Math.abs(pl).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : inr(Math.abs(pl))} P&amp;L</span>`; })() : ''}</div></div>
         <span style="text-align:right"><b>${foreignA ? priv(Number(t.amount) || 0) : inr(t.amount, { full: true })}</b>${foreignA && !privacy.hidden ? `<span class="xs muted" style="display:block">${inr((Number(t.amount) || 0) * (Number(t.fx_rate) || C.fxRate(a.currency)), { full: true })}</span>` : ''}</span>${t.tx ? '' : `<button class="icon-btn" data-trade="${t.id}" aria-label="Trade actions">${icon('more')}</button>`}</div>`).join('') || '<p class="xs muted" style="padding:0 1rem 1rem">No trades yet.</p>'}</section>`}
 `;
   root.onclick = async e => {
@@ -740,7 +769,7 @@ function liveLink(el, f, typeSel, a) {
   const pick = async (code, name, cur, geo, price, date) => {
     f.ticker.value = code;
     if (!f.name.value || f.name.value === autoName) { f.name.value = name; autoName = name; }
-    if (cur) f.currency.value = cur;
+    if (cur && f.currency.value !== cur) { f.currency.value = cur; f.currency.dispatchEvent(new Event('change')); }
     if (geo && f.geography) f.geography.value = geo;
     f.last_price.value = price || ''; f.price_at.value = date || '';
     res.hidden = true; q.value = ''; showLinked(); recalc();
@@ -748,7 +777,7 @@ function liveLink(el, f, typeSel, a) {
       try {
         const src = PX.sourceOf(code);
         const qd = src === 'AMFI' ? await PX.quoteMF(code.slice(5)) : src === 'CG' ? (await PX.quoteCrypto([code.slice(3)]))[code.slice(3)] : (await PX.quoteStocks([code]))[code];
-        if (qd?.price && f.ticker.value === code) { f.last_price.value = qd.price; f.price_at.value = qd.date || C.today(); if (qd.currency && ['INR', 'USD', 'EUR', 'GBP'].includes(qd.currency)) f.currency.value = qd.currency; showLinked(); recalc(); }
+        if (qd?.price && f.ticker.value === code) { f.last_price.value = qd.price; f.price_at.value = qd.date || C.today(); if (qd.currency && /^[A-Z]{3}$/.test(qd.currency) && qd.currency !== 'GBX' && f.currency.value !== qd.currency) { f.currency.value = qd.currency; f.currency.dispatchEvent(new Event('change')); } showLinked(); recalc(); }
       } catch {}
     }
   };

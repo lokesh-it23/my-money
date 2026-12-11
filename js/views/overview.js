@@ -1,6 +1,7 @@
 import * as P from '../prefs.js';
 import { nav } from '../nav.js';
 import * as S from '../store.js';
+import * as D from './dash.js';
 import * as C from '../calc.js';
 import { inr, pct, esc, niceDate, sparkline, bar, toast, monthLabel } from '../ui.js';
 import { icon } from '../icons.js';
@@ -135,10 +136,8 @@ export function render(root) {
   const shown = hold.filter(a => ui.cls === 'All' || a.category === ui.cls).sort((a, b) => C.assetValue(b) - C.assetValue(a)).slice(0, 6);
   const snapDate = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
-  root.innerHTML = `
-  ${onboarding()}${dueBanner()}
-  <div class="ov-top"><div class="ov-col">
-  <section class="card nw-card ${w.netWorth < 0 ? 'neg' : ''}">
+  const B = {
+    networth: () => `  <section class="card nw-card ${w.netWorth < 0 ? 'neg' : ''}">
     <div class="row between start" style="margin-bottom:.75rem"><span class="label">Net worth · ₹ INR</span><button class="as-of" data-asof>Prices as of ${snapDate}</button></div>
     <p class="big ${w.netWorth < 0 ? 'neg' : ''}">${inr(w.netWorth)}</p>
     ${change !== null && Math.abs(change) > 0.5 ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">${prev2 && last === snaps.at(-1) ? 'between last 2 snapshots' : 'since last snapshot'}</span></div>`
@@ -148,18 +147,15 @@ export function render(root) {
     ${series.length > 1 ? `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` : ''}
     ${estimated ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : ''}
     <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">${snaps.length ? 'View history →' : 'Take your first snapshot →'}</a></div>
-  </section>
-
-  <p class="label" style="margin:0 0 .5rem">Quick add</p>
+  </section>`,
+    quick: () => `  <p class="label" style="margin:0 0 .5rem">Quick add</p>
   <div class="quick">
     <button data-act="expense"><span class="qi r">${icon('up')}</span>Expense</button>
     <a href="#/wealth?new=asset"><span class="qi b">${icon('coins')}</span>Asset</a>
     <a href="#/wealth?tab=insights&view=snapshots"><span class="qi a">${icon('camera')}</span>Snapshot</a>
     <a href="#/more/import"><span class="qi g">${icon('download')}</span>Import</a>
-  </div>
-  </div><div class="ov-col">
-
-  <section class="card month3">
+  </div>`,
+    month: () => `  <section class="card month3">
     <div class="row between base" style="margin-bottom:1rem"><span class="label">This month</span><span class="pill">${esc(mLabel)}</span></div>
     ${t.income || t.spending ? `<div class="grid3">
       <div class="truncate"><span class="label">In</span><p class="val pos">${inr(t.income)}</p></div>
@@ -173,21 +169,18 @@ export function render(root) {
       return `<div class="bud-track" data-tip="Spent ${inr(t.spending)} of ${inr(budgetTotal)} · day ${day} of ${days}"><span style="width:${Math.max(2, Math.min(100, used))}%;background:${col}"></span><i style="left:${Math.min(100, pace)}%"></i></div>
         <a class="bud-line" href="#/money/budget" style="color:${col}">Budget ${used}% spent · day ${day}/${days} →</a>`; })()}
     <div class="links">${budgetTotal ? '' : '<a href="#/money/budget" class="first">Set a budget →</a>'}${S.all('Recurring').some(r => r.active) ? '<a href="#/money/settings">Recurring →</a>' : ''}<a href="#/money/insights">Insights →</a></div>
-  </section>
-
-  <section class="card p0">
+  </section>`,
+    recent: () => `  <section class="card p0">
     <div class="row between base" style="padding:1rem 1rem .25rem"><span class="label">Recent activity</span><a class="arrow-link" href="#/more/activity">All →</a></div>
     ${recent.length ? `<ul class="list recent" style="padding:0 1rem .5rem">${recent.map(x => `<li ${x.attr}>
       <span class="act-ar ${x.tone}">${x.ic}</span>
       <div class="grow" style="min-width:0"><div class="truncate">${esc(x.title)}</div><span class="xs muted">${x.kind ? esc(x.kind) + ' · ' : ''}${relTime(x.date, x.at)}</span></div>
       <b class="${x.tone === 'pos' ? 'pos' : ''}">${x.amt}</b></li>`).join('')}</ul>`
       : '<p class="muted small" style="padding:0 1rem 1rem">No entries yet.</p>'}
-  </section>
-  </div></div>
-  ${(() => { const fx = quickFixes(); return fx.length ? `<section class="fixes"><h2 class="label">A few quick fixes</h2><ul>${fx.map(f => `<li><span class="brand">${lucide('info', 'icon-svg i16')}</span><div class="grow" style="min-width:0"><p>${esc(f.t)}</p><p class="xs muted fx-d">${esc(f.d)}</p></div>
-    <a class="fx-btn" href="${f.h}">Review →</a><button class="icon-btn" data-fix="${esc(f.k)}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></li>`).join('')}</ul></section>` : ''; })()}
-
-  <section class="sec ${ui.wealthOpen ? '' : 'closed'}">${secHead('wealth', ['scale'], 'Wealth')}
+  </section>`,
+    fixes: () => `  ${(() => { const fx = quickFixes(); return fx.length ? `<section class="fixes"><h2 class="label">A few quick fixes</h2><ul>${fx.map(f => `<li><span class="brand">${lucide('info', 'icon-svg i16')}</span><div class="grow" style="min-width:0"><p>${esc(f.t)}</p><p class="xs muted fx-d">${esc(f.d)}</p></div>
+    <a class="fx-btn" href="${f.h}">Review →</a><button class="icon-btn" data-fix="${esc(f.k)}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></li>`).join('')}</ul></section>` : ''; })()}`,
+    wealth: () => `  <section class="sec ${ui.wealthOpen ? '' : 'closed'}">${secHead('wealth', ['scale'], 'Wealth')}
     <div class="sec-body">
       <div class="split"><span style="flex:${assetShare}" data-tip="Assets: ${inr(w.assets)} · ${pct(assetShare)}"></span><span class="neg-bg" style="flex:${1 - assetShare}" data-tip="Liabilities: ${inr(w.liabilities)} · ${pct(1 - assetShare)}"></span></div>
       <div class="row between xs" style="margin-bottom:1.25rem"><span class="pos" style="text-transform:uppercase;letter-spacing:.05em">${pct(assetShare)} assets</span><span class="neg" style="text-transform:uppercase;letter-spacing:.05em">${pct(1 - assetShare)} liabilities</span></div>
@@ -198,9 +191,8 @@ export function render(root) {
           ${liabs.map(([k, v]) => clsRow(k, v, w.liabilities, 'var(--neg)', '#/wealth?tab=liabilities')).join('') || '<p class="muted small">No liabilities</p>'}</div>
       </div>
       <div class="links muted-links left"><a href="#/accounts">Accounts →</a><a href="#/wealth">All assets →</a><a href="#/wealth?tab=liabilities">All liabilities →</a></div>
-    </div></section>
-
-  <section class="sec ${ui.invOpen ? '' : 'closed'}">${secHead('inv', ['trendup'], 'Investments',
+    </div></section>`,
+    inv: () => `  <section class="sec ${ui.invOpen ? '' : 'closed'}">${secHead('inv', ['trendup'], 'Investments',
     `<b style="font-size:.875rem">${inr(inv.gain, { sign: true })}</b><span class="row ${inv.gain >= 0 ? 'brand' : 'neg'}" style="gap:.25rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')}<b class="xs">${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)}</b></span>`)}
     <div class="sec-body stack">
       <div class="tint ${inv.gain >= 0 ? 'g' : 'r'}" style="padding:1rem 1rem 1rem 1rem"><div class="row between base" style="margin-bottom:.5rem"><span class="row" style="gap:.375rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i14 ' + (inv.gain >= 0 ? 'pos' : 'neg'))}<span class="label">Performance</span></span><a class="arrow-link" href="#/wealth?tab=insights">Details →</a></div>
@@ -210,9 +202,8 @@ export function render(root) {
         ${hold.length ? `<div class="chips" style="padding:.75rem .75rem .5rem">${['All', ...holdCls].map(c => `<button data-cls="${esc(c)}" class="${ui.cls === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
         <div class="holding-grid">${shown.map(a => `<div class="holding" data-asset="${a.id}"><div class="n truncate">${esc(a.name)}</div><div class="v">${inr(C.assetValue(a))}</div>${typeTag(a.category, a.asset_type)}</div>`).join('')}</div>`
         : '<p class="muted small" style="padding:.75rem 1rem">No holdings yet. <a href="#/wealth?new=asset">Add an asset →</a></p>'}</div>
-    </div></section>
-
-  <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals</span><span class="count">${goals.length}`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
+    </div></section>`,
+    goals: () => `  <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals</span><span class="count">${goals.length}`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
     <div class="sec-body" style="padding:0">
       ${goals.length ? goals.slice(0, 4).map(g => { const st = C.goalStatus(g); const yr = g.target_date ? new Date(g.target_date).getFullYear() : '';
         return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
@@ -221,7 +212,19 @@ export function render(root) {
           <div class="row between xs text3"><span>${pct(Math.max(0, Math.min(1, st.pct)))} complete</span><span>${st.needed > 0 ? `invest ${inr(st.needed)} /mo` : 'on course'}</span></div></div>`; }).join('')
         + '<div class="goal-manage"><a class="arrow-link" href="#/more/goals">Manage →</a></div>'
         : '<p class="muted small" style="padding:1rem">No goals yet. <a href="#/more/goals">Create one →</a></p>'}
-    </div></section>`;
+    </div></section>`
+  };
+  const L = D.layout().filter(([, on]) => on).map(([k]) => k);
+  const top = L.filter(D.isTop), half = Math.ceil(top.length / 2), col = ks => ks.map(k => B[k]()).join('');
+  let rest = '', grp = [];
+  const flush = () => { if (grp.length) rest += `<div class="dash-grid">${grp.join('')}</div>`; grp = []; };
+  for (const k of L.filter(k => !D.isTop(k))) { if (D.EXTRA[k]) { const h = D.EXTRA[k](); if (h) grp.push(h); } else { flush(); rest += B[k](); } }
+  flush();
+  root.innerHTML = `
+  ${onboarding()}${dueBanner()}
+  ${top.length ? `<div class="ov-top"><div class="ov-col">${col(top.slice(0, half))}</div><div class="ov-col">${col(top.slice(half))}</div></div>` : ''}
+  ${rest}
+  <div class="dash-cust"><a class="arrow-link" href="#/more/settings?tab=dashboard">${icon('layout', 'icon-svg i14')} Customise dashboard</a></div>`;
   root.onclick = e => {
     const tg = e.target.closest('[data-toggle]')?.dataset.toggle;
     if (tg === 'wealth') { ui.wealthOpen = !ui.wealthOpen; return render(root); }

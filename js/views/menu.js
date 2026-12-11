@@ -15,7 +15,7 @@ export function pushNow() {
   PUSH.deliver(now, up);
 }
 
-const ITEMS = [['shield', 'Essentials', '#/more/essentials'], ['target', 'Goals', '#/more/goals'], ['trend', 'Wealth insights', '#/wealth?tab=insights'],
+const ITEMS = [['shield', 'Essentials', '#/more/essentials'], ['target', 'Goals', '#/more/goals'], ['flag', 'Goal Planner', '#/more/planner'], ['trend', 'Wealth insights', '#/wealth?tab=insights'],
   ['pie', 'Money insights', '#/money/insights'], ['sliders', 'Money settings', '#/money/settings'], ['calculator', 'Calculators', '#/more/calculators'],
   ['repeat', 'Recurring', '#/money/recurring'], ['up', 'Import', '#/more/import'], ['help', 'Help', '#/more/help'], ['settings', 'Settings', '#/more/settings']];
 
@@ -135,7 +135,7 @@ function download(name, blob) { const a = document.createElement('a'); a.href = 
 export function renderSettings(root, { query, app }) {
   const tab = query.get('tab') || 'account';
   const b = S.getBackend(), u = b.currentUser() || {}, url = b.sheetUrl();
-  const tabs = [['account', 'Account'], ['profiles', 'Profiles'], ['preferences', 'Preferences'], ['data', 'Data']];
+  const tabs = [['account', 'Account'], ['dashboard', 'Dashboard'], ['profiles', 'Profiles'], ['preferences', 'Preferences'], ['data', 'Data']];
   let body = '';
   if (tab === 'account') body = `
     <section class="card"><div class="row gap"><span class="avatar">${esc((u.name || u.email || '?')[0].toUpperCase())}</span><div><b>${esc(u.name || '')}</b><br><span class="muted small">${esc(u.email || '')}</span></div></div>
@@ -166,7 +166,8 @@ export function renderSettings(root, { query, app }) {
     <section class="card"><h2>Reset data</h2><p class="hint">Permanently deletes all your accounts, assets, liabilities, snapshots, goals, transactions, recurring items and budgets. Categories and settings are kept. Export first.</p>
       <button class="btn danger ghost full" data-a="reset">Reset data</button></section>`;
   root.innerHTML = `<h1>Settings</h1><p class="muted">Account, preferences &amp; privacy</p>
-    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : body}`;
+    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : tab === 'dashboard' ? '<div id="dash-tab"></div>' : body}`;
+  if (tab === 'dashboard') { const box = root.querySelector('#dash-tab'); import('./dash.js').then(D => { if (!box.isConnected) return; const draw = () => { box.innerHTML = D.settingsHtml(); }; draw(); D.settingsBind(box, draw); }); return; }
   if (tab === 'profiles') { import('./profiles.js').then(m => m.renderSettingsTab(root.querySelector('#pf-tab'), app)); return; }
   root.onclick = async e => {
     if (e.target.closest('[data-pushtest]')) { PUSH.test(); return; }
@@ -180,7 +181,7 @@ export function renderSettings(root, { query, app }) {
     if (a === 'json') download(`my-money-${C.today()}.json`, new Blob([JSON.stringify(Object.fromEntries(Object.keys(TABS).map(k => [k, S.all(k)])), null, 2)], { type: 'application/json' }));
     if (a === 'csv') { for (const [k, cols] of Object.entries(TABS)) { if (S.all(k).length) { download(`my-money-${k}.csv`, new Blob([toCsv(S.all(k), cols)], { type: 'text/csv' })); await new Promise(r => setTimeout(r, 300)); } } }
     if (a === 'reset' && await confirmBox('This deletes all your entries, accounts, holdings, loans, goals, snapshots, recurring items and budgets. It cannot be undone.', 'Reset everything')) {
-      for (const k of ['Transactions', 'Accounts', 'Assets', 'Liabilities', 'Goals', 'Recurring', 'Budgets', 'Snapshots', 'SipPlan']) for (const r of [...S.all(k)]) S.remove(k, r.id);
+      for (const k of ['Transactions', 'Accounts', 'Assets', 'Liabilities', 'Goals', 'Recurring', 'Budgets', 'Snapshots', 'SipPlan', 'GoalPlans']) for (const r of [...S.all(k)]) S.remove(k, r.id);
       toast('All data deleted');
     }
   };

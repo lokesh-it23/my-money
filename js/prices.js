@@ -174,6 +174,33 @@ export async function refreshOne(a) {
 
 // ── Refresh everything ──────────────────────────────────────────────
 let running = null;
+/** Exchange rates refresh on their own, much more often than prices (every ~10 minutes while the app is open):
+ *  Google Finance CURRENCY:XXXINR through your sheet — the same numbers Google shows — with open.er-api's
+ *  daily reference rates as the fallback (and for currencies Google doesn't return). Rates you typed yourself stay. */
+const FX_KEEP = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'THB', 'MYR', 'IDR', 'BHD', 'OMR'];
+let fxRunning = null;
+export function refreshFx({ force = false } = {}) {
+  if (fxRunning) return fxRunning;
+  if (!force && Date.now() - (Number(localStorage.getItem('mm_fx_at')) || 0) < 10 * 60e3) return Promise.resolve(false);
+  return fxRunning = (async () => {
+    const live = {}; let src = '';
+    try { const r = await fxRates(); for (const c of FX_KEEP) if (r[c]) live[c] = r[c]; src = 'Daily reference rate'; } catch {}
+    try {
+      if (S.getBackend()?.quotes) {
+        const q = await quoteStocks(FX_KEEP.map(c => `CURRENCY:${c}INR`)); let n = 0;
+        for (const c of FX_KEEP) { const v = q[`CURRENCY:${c}INR`]?.price; if (v > 0) { live[c] = Math.round(v * 10000) / 10000; n++; } }
+        if (n) src = 'Google Finance';
+      }
+    } catch {}
+    if (!Object.keys(live).length) throw new Error('No exchange rates');
+    const manual = S.settingJSON('fx_manual', {});
+    S.setSetting('fx_live', JSON.stringify(live));
+    S.setSetting('fx_rates', JSON.stringify({ ...live, ...Object.fromEntries(Object.entries(manual).filter(([, v]) => Number(v) > 0)) }));
+    S.setSetting('fx_at', new Date().toISOString()); S.setSetting('fx_src', src);
+    localStorage.setItem('mm_fx_at', String(Date.now()));
+    return true;
+  })().finally(() => { fxRunning = null; });
+}
 export const lastRefresh = () => Number(localStorage.getItem('mm_px_at') || 0);
 /** Gives foreign trades that have no exchange rate the rate on their own date (older or hand-typed trades). */
 let fxFilling = null;
@@ -191,29 +218,12 @@ export function refreshAll({ force = false } = {}) {
   // A refresh asked for while another runs (e.g. right after an import linked new holdings) runs again afterwards,
   // instead of returning the older run that started before those links existed.
   fillTradeFx();   // cheap when nothing is missing; rates are cached per day
+  if (!force) refreshFx().catch(() => {});   // rates keep their own, shorter clock
   if (running) return force ? running.then(() => refreshAll({ force: true })) : running;
   if (!force && Date.now() - lastRefresh() < 3 * 3600e3) return Promise.resolve({ skipped: true });
   running = (async () => {
     const res = { updated: 0, failed: 0, stocksSkipped: 0 };
-    try {
-      const rates = await fxRates();
-      const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK'];
-      const manual = S.settingJSON('fx_manual', {});   // rates the user typed in stay as they set them
-      S.setSetting('fx_rates', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k] || manual[k]).map(k => [k, manual[k] || rates[k]]))));
-      S.setSetting('fx_live', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k]).map(k => [k, rates[k]]))));
-      S.setSetting('fx_at', new Date().toISOString());
-    } catch { res.failed++; }
-    // More precise, near-live rates from Google Finance (same source as Google search) when signed in.
-    try {
-      if (S.getBackend()?.quotes) {
-        const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW'];
-        const q = await quoteStocks(keep.map(c => `CURRENCY:${c}INR`)), manual = S.settingJSON('fx_manual', {});
-        const live = { ...S.settingJSON('fx_live', {}) }; for (const c of keep) { const v = q[`CURRENCY:${c}INR`]?.price; if (v > 0) live[c] = Math.round(v * 10000) / 10000; }
-        S.setSetting('fx_live', JSON.stringify(live));
-        S.setSetting('fx_rates', JSON.stringify({ ...S.settingJSON('fx_rates', {}), ...Object.fromEntries(Object.entries(live).filter(([c]) => !manual[c])) }));
-        S.setSetting('fx_src', 'Google Finance');
-      }
-    } catch {}
+    try { await refreshFx({ force: true }); } catch { res.failed++; }
     try { await linkAll(); } catch {}
     const linked = C.activeAssets().filter(a => a.ticker && Number(a.units) > 0);
     const apply = (a, q) => {
