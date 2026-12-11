@@ -29,19 +29,19 @@ export function initNav() {
   const target = location.hash.startsWith('#/') ? location.hash : cur();
   history.replaceState({ d: 0 }, '', BASE); depth = 0;
   if (!isRoot(target)) { history.pushState({ d: 1 }, '', toUrl(target)); depth = 1; }
-  lastRoute = cur();
+  lastRoute = cur(); fixSvgRefs();
 }
 const same = (a, b) => isRoot(a) && isRoot(b) ? true : a === b;
 function changed() { lastRoute = cur(); resetting = true; layers.length = 0; resetting = false; window.dispatchEvent(new Event('mm:route')); }
 function go(h, replace) {
   const url = isRoot(h) ? BASE : toUrl(h);
   if (replace) history.replaceState({ d: depth }, '', url); else history.pushState({ d: ++depth }, '', url);
-  changed();
+  fixSvgRefs(); changed();
 }
 /** Go to a page. replace=true swaps the current page instead of stacking a new one. */
 export function nav(hash, { replace = false } = {}) { run(() => { if (!same(cur(), hash)) go(hash, replace); }); }
 /** Change the address without redrawing (e.g. dropping "?new=1" after opening a form). */
-export function replaceRoute(hash) { history.replaceState({ ...(history.state || {}), d: depth }, '', isRoot(hash) ? BASE : toUrl(hash)); lastRoute = cur(); }
+export function replaceRoute(hash) { history.replaceState({ ...(history.state || {}), d: depth }, '', isRoot(hash) ? BASE : toUrl(hash)); lastRoute = cur(); fixSvgRefs(); }
 
 /** Back to the page under this one (used by "← Accounts" style links). */
 export function goBack(fallback) { if (depth > 0) run(() => history.back()); else nav(fallback, { replace: true }); }
@@ -72,6 +72,21 @@ function dismiss(L) {                      // closed on screen (× / tap outside
   layers.splice(i, 1);
   if (L.pushed && !resetting) back();
 }
+
+// With <base href> set, an SVG reference like fill="url(#grad)" points at the base address, not this page, so the
+// gradient vanishes (the logo turned white, chart fills disappeared). Point every reference at the current address.
+const REF_SEL = '[fill^="url("],[stroke^="url("],[filter^="url("],[mask^="url("],[clip-path^="url("]';
+export function fixSvgRefs(root = document) {
+  const here = location.href.split('#')[0];
+  const all = root.querySelectorAll ? [...(root.matches?.(REF_SEL) ? [root] : []), ...root.querySelectorAll(REF_SEL)] : [];
+  for (const el of all) for (const a of ['fill', 'stroke', 'filter', 'mask', 'clip-path']) {
+    const v = el.getAttribute(a); if (!v || !v.startsWith('url(')) continue;
+    const m = v.match(/#([^)'"\s]+)/); if (m) { const nv = `url("${here}#${m[1]}")`; if (nv !== v) el.setAttribute(a, nv); }
+  }
+}
+new MutationObserver(muts => { for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) fixSvgRefs(n); }).observe(document.documentElement, { childList: true, subtree: true });
+addEventListener('mm:route', () => fixSvgRefs());
+addEventListener('popstate', () => setTimeout(() => fixSvgRefs()));
 
 // Watch for sheets and pop-ups appearing / disappearing anywhere.
 const closeEl = el => {

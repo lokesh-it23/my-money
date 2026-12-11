@@ -171,21 +171,41 @@ function guessClass(name, isin = '', hint = '', fundFile = false, dflt = ['Equit
 }
 let _types = null; const C_TYPES = () => (_types ||= JSON.parse(JSON.stringify(window.__ASSET_TYPES || {})));
 
-const TRADEBOOK = [['console.zerodha.com → Reports → Tradebook', 'Segment: Equity for stocks & ETFs (choose Mutual funds for Coin)', 'Pick the date range → Download → CSV or XLSX'], 'Long history? Download one year at a time and import each file — trades already in Finora are skipped.'];
+// Where each broker keeps its list of executed trades. Zerodha's steps are from its support pages; the rest follow each app's usual menus.
+const TRADEBOOKS = {
+  Zerodha: [['console.zerodha.com → Reports → Tradebook', 'Segment: Equity for stocks & ETFs (Mutual funds for Coin)', 'Pick the date range → Download → CSV or XLSX'], 'Long history? Download one year at a time and import each file — trades already in Finora are skipped.'],
+  Groww: [['Groww → Profile → Reports', 'Stocks → Order history / Transactions (Mutual funds → Transaction statement)', 'Choose the period → Download Excel']],
+  Upstox: [['Upstox → My account → Reports', 'Trade report (Mutual funds → Trades)', 'Pick the financial year → Get report → Download Excel']],
+  'Angel One': [['Angel One → Account → Reports', 'Trade history', 'Choose the dates → Download Excel']],
+  Dhan: [['web.dhan.co → Profile → Journal by Dhan', 'Past trades / Trade history', 'Pick the dates → CSV or Excel']],
+  'ICICI Direct': [['icicidirect.com → Portfolio & Reports', 'Trade book (Equity) or Transaction statement (MF)', 'Download Excel / CSV']],
+  'HDFC Securities': [['hdfcsec.com → Reports', 'Trade book / Transaction statement', 'Download Excel']],
+  Kuvera: [['kuvera.in → Portfolio → Transactions', 'Download / Export']],
+  INDmoney: [['INDmoney → Investments → Stocks or Mutual funds', 'Transactions → Export']],
+  '5paisa': [['5paisa → Reports → Trade book', 'Download Excel']],
+  'Kotak Neo': [['Kotak Neo → Reports → Trade book / Transaction statement', 'Download']],
+  Vested: [['Vested → Account → Statements / Transactions', 'Download CSV'], 'US trades are in USD — the currency is kept and converted.'],
+  'Interactive Brokers': [['Client Portal → Performance & Reports → Statements', 'Activity statement as CSV', 'We read the Trades section']],
+  CDSL: [['cdslindia.com → Easiest → Transactions', 'Download (Excel)'], 'Shows quantity moves; prices may be missing — check them after import.'],
+  'CAMS / KFintech': [['mfcentral.com → Statements → Detailed CAS', 'Choose Excel if offered'], 'Every SIP and redemption becomes a trade with its NAV.'],
+  'Other / generic': [['Any CSV or Excel with a date, buy/sell, quantity and price (or NAV) column'], 'Amount instead of price also works.'],
+};
+const TRADEBOOK = TRADEBOOKS.Zerodha;
 
 // ── Trade history (tradebook) ───────────────────────────────────────
 function parseTrades(rows) {
-  const keys = [['trade date', 'date', 'order execution time', 'transaction date', 'trade_date'], ['trade type', 'type', 'buy sell', 'transaction type', 'side', 'action', 'order type'], ['quantity', 'qty', 'units', 'shares'],
-    ['price', 'nav', 'trade price', 'rate', 'average price'], ['symbol', 'tradingsymbol', 'scheme name', 'scheme', 'fund name', 'instrument', 'stock name', 'security name', 'name', 'scrip']];
+  const keys = [['trade date', 'date', 'order execution time', 'transaction date', 'trade_date', 'execution date and time', 'execution date', 'order date', 'trade time'], ['trade type', 'type', 'buy sell', 'transaction type', 'side', 'action', 'order type', 'transaction description', 'transaction'], ['quantity', 'qty', 'units', 'shares'],
+    ['price', 'nav', 'trade price', 'rate', 'average price', 'execution price'], ['symbol', 'tradingsymbol', 'stock name', 'scheme name', 'scheme', 'fund name', 'company', 'instrument', 'security name', 'name', 'scrip']];
   const hi = findHeader(rows, keys); if (hi < 0) throw new Error('Couldn\'t find trade columns. A tradebook needs date, buy/sell, quantity and price.');
   const hs = rows[hi].map(norm);
   const c = { date: pick(hs, ...keys[0]), side: pick(hs, ...keys[1]), qty: pick(hs, ...keys[2]), price: pick(hs, ...keys[3]), name: pick(hs, ...keys[4]), isin: pick(hs, 'isin'), amt: pick(hs, 'amount', 'value', 'trade value'),
-    id: pick(hs, 'trade id', 'trade_id', 'order id'), seg: pick(hs, 'segment', 'instrument type', 'series') };
+    id: pick(hs, 'trade id', 'trade_id', 'order id'), seg: pick(hs, 'segment', 'instrument type', 'series'), st: pick(hs, 'order status', 'status') };
   if (c.date < 0 || c.qty < 0 || c.name < 0 || c.side < 0) throw new Error('Need date, buy/sell, quantity and name columns.');
   const out = [];
   for (const r of rows.slice(hi + 1)) {
     const name = String(r[c.name] ?? '').trim().replace(/-(E|BE|BZ|SM|ST|IV|GB)$/, ''), side = String(r[c.side] ?? '').trim().toLowerCase();
     if (!name || /^total/i.test(name)) continue;
+    if (c.st >= 0 && /cancel|reject|fail|pending/i.test(String(r[c.st] ?? ''))) continue;   // only executed orders
     const kind = /^(b|buy|purchase|sip|bought|switch in|subscription)/.test(side) ? 'buy' : /^(s|sell|sold|redemption|redeem|switch out)/.test(side) ? 'sell' : null; if (!kind) continue;
     const q = Math.abs(num(r[c.qty])); let p = c.price >= 0 ? num(r[c.price]) : 0; const amt = c.amt >= 0 ? Math.abs(num(r[c.amt])) : 0; if (!p && amt && q) p = amt / q;
     const date = toIsoDate(r[c.date]); if (!q || !p || !date) continue;
@@ -275,8 +295,9 @@ export async function render(root) {
     if (ui.aMode === 'trades') body = `<div class="inote plain"><b>Trade history:</b> every buy and sell from your broker's tradebook becomes a trade on the holding, with its own date and price — so returns, XIRR and history are exact. Holdings you already have are matched by ISIN or name; a single “opening position” from an earlier holdings import is replaced.</div>
       <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Holdings'], ['trades', 'Trade history'], ['standard', 'Standard']], ui.aMode, 'am')}</div>
       <section class="icard"><b>Upload tradebook</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 5,000 trades')}</div>
-        <p class="xs muted" style="margin:0 0 .875rem">Needs a date, buy/sell, quantity and price column (Zerodha, Groww, Upstox, Angel One, Dhan, Coin and CAS exports all have them).</p>
-        <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get the tradebook from Zerodha?</summary>${guide(TRADEBOOK)}</details></section>`;
+        <p class="xs muted" style="margin:0 0 .875rem">We read the date, buy/sell, quantity and price (or NAV) columns, so any broker's trade or transaction report works.</p>
+        <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', TRADEBOOKS, ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}</div>
+        <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get the trade history from ${esc(ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}?</summary>${guide(TRADEBOOKS[ui.broker] || TRADEBOOK)}</details></section>`;
     else body = `${ui.update ? '<div class="inote"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
         : '<div class="inote plain"><b>Append mode:</b> every row is added as a new asset, even if one with the same name already exists.</div>'}
       <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Holdings'], ['trades', 'Trade history'], ['standard', 'Standard']], ui.aMode, 'am')}</div>
@@ -308,7 +329,7 @@ export async function render(root) {
 
   const go = () => render(root);
   root.onclick = e => {
-    const pk = e.target.closest('[data-pick]'); if (pk) return pickBrand(pk, pk.dataset.pick === 'broker' ? BROKERS : BANKS, pk.dataset.pick === 'broker' ? ui.broker : ui.bank, v => { ui[pk.dataset.pick] = v; go(); });
+    const pk = e.target.closest('[data-pick]'); if (pk) return pickBrand(pk, pk.dataset.pick === 'broker' ? (ui.aMode === 'trades' ? TRADEBOOKS : BROKERS) : BANKS, pk.dataset.pick === 'broker' ? ui.broker : ui.bank, v => { ui[pk.dataset.pick] = v; go(); });
     const t = e.target.closest('[data-tab],[data-am],[data-up],[data-tm],[data-tpl],[data-tpltx],[data-cancel],[data-import],[data-all]'); if (!t) return;
     const d = t.dataset;
     if (d.tab) { ui.tab = d.tab; ui.preview = null; return go(); }

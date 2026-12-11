@@ -4,7 +4,7 @@ import * as T from '../types.js';
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ASSET_CLASSES, ASSET_TYPES, GEOGRAPHIES } from '../schema.js';
-import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu, pickIcon, colorField, bindColorFields } from '../ui.js';
+import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu, pickIcon, colorField, bindColorFields, privacy } from '../ui.js';
 import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 import * as PX from '../prices.js';
@@ -279,11 +279,12 @@ export function renderAssetPage(root, id) {
       ${a.status !== 'closed' && tradable ? `<div class="row gap" style="margin-top:1rem"><button class="btn small grow" data-t="buy">${icon('plus', 'icon-svg i14')} ${loan ? 'Lend more' : 'Buy'}</button><button class="btn small ghost grow" data-t="sell">${loan ? 'Repayment' : 'Sell'}</button>
         ${loan ? '' : '<button class="btn small ghost grow" data-t="dividend">Dividend</button>'}</div>` : ''}</section>
     <section class="card"><p class="label" style="margin-bottom:.75rem">Details</p><div class="det-grid">${det.map(([k, x]) => `<div><span class="micro">${esc(k)}</span><p>${esc(x)}</p></div>`).join('')}</div></section>
-    ${!tradable && !trades.some(t => t.note !== 'Opening position') ? '' : `<section class="card p0"><p class="label" style="padding:1rem 1rem .25rem">Trades</p>${trades.map(t => `<div class="tx-row"><div class="grow"><span class="cat-chip ${t.kind === 'sell' || t.kind === 'repay' ? 'a' : t.kind === 'dividend' ? 'g' : 'b'}">${esc(t.kind.toUpperCase())}</span> <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase()}</span>${t.note === 'Opening position' ? ' <span class="xs muted">· first purchase</span>' : ''}
+    ${!tradable && !trades.some(t => t.note !== 'Opening position') ? '' : `<section class="card p0"><p class="label" style="padding:1rem 1rem .25rem">Trades</p>${trades.map(t => `<div class="tx-row ${t.tx ? '' : 'tap'}" ${t.tx ? '' : `data-trow="${t.id}"`}><div class="grow"><span class="cat-chip ${t.kind === 'sell' || t.kind === 'repay' ? 'a' : t.kind === 'dividend' ? 'g' : 'b'}">${esc(t.kind.toUpperCase())}</span> <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase()}</span>${t.note === 'Opening position' ? ' <span class="xs muted">· first purchase</span>' : ''}
         <div class="xs muted" style="margin-top:.25rem">${Number(t.units) ? `${Number(t.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} × ₹${Number(t.price).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : ''}${t.note && t.note !== 'Opening position' ? (Number(t.units) ? ' · ' : '') + esc(t.note) : ''}${t.account_id && S.get('Accounts', t.account_id) ? ' · ' + esc(S.get('Accounts', t.account_id).name) : ''}${Number(t.gain) ? ` · <span class="${t.gain >= 0 ? 'pos' : 'neg'}">${inr(t.gain, { sign: true })} realised</span>` : ''}</div></div>
         <b>${inr(t.amount, { full: true })}</b>${t.tx ? '' : `<button class="icon-btn" data-trade="${t.id}" aria-label="Trade actions">${icon('more')}</button>`}</div>`).join('') || '<p class="xs muted" style="padding:0 1rem 1rem">No trades yet.</p>'}</section>`}
 `;
   root.onclick = async e => {
+    const tro = e.target.closest('[data-trow]'); if (tro && !e.target.closest('[data-trade]')) return tradeDetail(a, S.get('Trades', tro.dataset.trow));
     const tr = e.target.closest('[data-trade]')?.dataset.trade;
     if (tr) return menu(e.target.closest('[data-trade]'), [{ label: 'Edit', icon: icon('pencil'), onClick: () => editTrade(S.get('Trades', tr)) }, { label: 'Delete', icon: icon('x'), danger: true, onClick: () => deleteTrade(S.get('Trades', tr)) }]);
     const tb = e.target.closest('[data-t]'), t = tb?.dataset.t; if (!t) return;
@@ -315,6 +316,75 @@ function ensureHistory(a) {
   S.add('Trades', { asset_id: a.id, date, kind: 'buy', units: units0 > 0 ? Math.round(units0 * 1e4) / 1e4 : '', price: units0 > 0 && amt0 > 0 ? amt0 / units0 : '', amount: Math.max(0, Math.round(amt0 * 100) / 100), account_id: '', note: 'Opening position' });
 }
 ensureHistory.done = new Set();
+
+/** Everything about one trade: what you paid, what it's worth today, how long you've held it, tax status, how it compares. */
+function tradeDetail(a, tr) {
+  if (!tr) return;
+  const cur = a.currency && a.currency !== 'INR' ? a.currency + ' ' : '₹', fund = /fund|nps|ulip/i.test(a.asset_type || '');
+  const money = v => (privacy.hidden ? '••••' : cur + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
+  const price = v => privacy.hidden ? '••••' : cur + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: Math.abs(v) >= 10 ? 2 : 4 });
+  const niceDate = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const nowPx = Number(a.last_price) || (Number(a.units) ? Number(a.current_value) / Number(a.units) : 0);
+  const days = d => Math.max(0, Math.round((new Date(C.today()) - new Date(d)) / 864e5));
+  const span = n => { const y = Math.floor(n / 365), m = Math.floor((n % 365) / 30.4); return n < 31 ? `${n} day${n === 1 ? '' : 's'}` : [y && `${y} year${y > 1 ? 's' : ''}`, m && `${m} month${m > 1 ? 's' : ''}`].filter(Boolean).join(' '); };
+  // FIFO lots: which units of each buy are still held, and which buys each sale came from.
+  const all = S.all('Trades').filter(t => t.asset_id === a.id && (t.kind === 'buy' || t.kind === 'sell')).sort((x, y) => (x.date + (x.kind === 'buy' ? 0 : 1)).localeCompare(y.date + (y.kind === 'buy' ? 0 : 1)));
+  const lots = [], soldFrom = {};
+  for (const t of all) { const q = Number(t.units) || 0;
+    if (t.kind === 'buy') lots.push({ id: t.id, date: t.date, left: q, price: Number(t.price) || (q ? Number(t.amount) / q : 0) });
+    else { let need = q; soldFrom[t.id] = []; for (const l of lots) { if (need <= 0) break; const take = Math.min(l.left, need); if (take > 0) { l.left -= take; need -= take; soldFrom[t.id].push({ ...l, take }); } } } }
+  const lot = lots.find(l => l.id === tr.id);
+  const eqLike = a.category === 'Equity' || /etf|gold|silver|sgb/i.test(a.asset_type || '');
+  const ltDays = eqLike ? 365 : 730, debtSlab = /debt mutual|liquid fund/i.test(a.asset_type || '') && tr.date >= '2023-04-01';
+  const taxLine = (d0, d1 = C.today()) => { if (debtSlab) return ['Taxed at your slab rate', 'Debt funds bought after 1 Apr 2023 have no long-term benefit.'];
+    const held = Math.round((new Date(d1) - new Date(d0)) / 864e5), lt = new Date(d0); lt.setDate(lt.getDate() + ltDays + 1);
+    return held > ltDays ? ['Long-term', `Held over ${eqLike ? '12' : '24'} months — long-term capital gains rate.`] : ['Short-term', `${d1 === C.today() ? 'Turns long-term' : 'Would have turned long-term'} on ${niceDate(lt.toISOString().slice(0, 10))}${d1 === C.today() ? ` · in ${Math.round((lt - new Date(C.today())) / 864e5)} days` : ''}.`]; };
+  const row = (k, v, cls = '') => v === '' || v == null ? '' : `<div><span class="micro">${esc(k)}</span><p class="${cls}">${v}</p></div>`;
+  const q = Number(tr.units) || 0, p = Number(tr.price) || (q ? Number(tr.amount) / q : 0), amt = Number(tr.amount) || q * p, d = days(tr.date);
+  const charges = q && p && amt - q * p > 0.5 ? amt - q * p : 0, acc = S.get('Accounts', tr.account_id)?.name;
+  let body = '';
+  if (tr.kind === 'buy') {
+    const left = lot ? lot.left : q, valNow = left * nowPx, gain = left * (nowPx - p), gPct = p ? nowPx / p - 1 : 0;
+    const cagr = d >= 30 && p && nowPx ? Math.pow(nowPx / p, 365 / d) - 1 : null, avg = Number(a.avg_price) || 0, [tl, td] = taxLine(tr.date);
+    const lo = Math.min(p, nowPx, avg || p) * .97, hi = Math.max(p, nowPx, avg || p) * 1.03, pos = v => ((v - lo) / (hi - lo || 1) * 100).toFixed(1);
+    body = `<div class="td-hero"><span class="cat-chip b">BUY</span><p class="big" style="font-size:1.625rem;margin:.375rem 0 .125rem">${money(amt)}</p>
+        <p class="small muted">${q.toLocaleString('en-IN', { maximumFractionDigits: 4 })} units × ${price(p)} · ${niceDate(tr.date)}</p></div>
+      ${nowPx ? `<section class="td-card"><p class="label">Today</p><div class="det-grid">
+        ${row(fund ? 'Current NAV' : 'Current price', `${price(nowPx)} <span class="xs ${gPct >= 0 ? 'pos' : 'neg'}">${gPct >= 0 ? '▲' : '▼'} ${pct(Math.abs(gPct), 1)}</span>`)}
+        ${row('Value of these units', money(valNow))}
+        ${row(gain >= 0 ? 'Gain on this buy' : 'Loss on this buy', `${gain >= 0 ? '+' : '−'}${money(Math.abs(gain)).replace(/^-/, '')}`, gain >= 0 ? 'pos' : 'neg')}
+        ${row('Yearly return (CAGR)', cagr == null ? '<span class="muted">after a month</span>' : `${cagr >= 0 ? '+' : ''}${pct(cagr, 1)}`, cagr == null ? '' : cagr >= 0 ? 'pos' : 'neg')}</div>
+        <div class="td-scale"><div class="td-track"><span class="td-m buy" style="left:${pos(p)}%" data-tip="You bought at ${price(p)}"></span>${avg ? `<span class="td-m avg" style="left:${pos(avg)}%" data-tip="Your average cost ${price(avg)}"></span>` : ''}<span class="td-m now" style="left:${pos(nowPx)}%" data-tip="Price now ${price(nowPx)}"></span></div>
+          <div class="row between xs muted" style="margin-top:.375rem"><span><i class="dot buy"></i> Bought ${price(p)}</span>${avg ? `<span><i class="dot avg"></i> Avg ${price(avg)}</span>` : ''}<span><i class="dot now"></i> Now ${price(nowPx)}</span></div></div></section>` : '<p class="hint">Add a current price (or link a live price) to see what this buy is worth today.</p>'}
+      <section class="td-card"><p class="label">This buy</p><div class="det-grid">
+        ${row('Bought on', `${niceDate(tr.date)}<span class="xs muted" style="display:block">${span(d)} ago</span>`)}
+        ${row(fund ? 'NAV paid' : 'Price paid', price(p))}${row('Units', q.toLocaleString('en-IN', { maximumFractionDigits: 4 }))}${row('Amount', money(amt))}
+        ${charges ? row('Charges & taxes', money(charges)) : ''}${row('Still held', lot ? `${left.toLocaleString('en-IN', { maximumFractionDigits: 4 })} of ${q.toLocaleString('en-IN', { maximumFractionDigits: 4 })}` : '')}
+        ${avg ? row('vs your average cost', `${p <= avg ? 'Below' : 'Above'} by ${price(Math.abs(avg - p))}`, p <= avg ? 'pos' : 'amber') : ''}${row('Paid from', acc ? esc(acc) : '')}</div></section>
+      ${left > 0 ? `<section class="td-card"><p class="label">Tax status</p><p style="margin:.25rem 0 0"><b>${tl}</b></p><p class="xs muted" style="margin:.125rem 0 0">${td}</p></section>` : ''}`;
+  } else if (tr.kind === 'sell') {
+    const from = soldFrom[tr.id] || [], cost = from.length ? from.reduce((s2, l) => s2 + l.take * l.price, 0) : Number(tr.cost) || 0, gain = amt - cost;   // first in, first out — the way capital gains are taxed in India
+    const first = from[0]?.date, heldD = first ? Math.round((new Date(tr.date) - new Date(first)) / 864e5) : null, [tl, td] = first ? taxLine(first, tr.date) : ['', ''];
+    const ifHeld = q * nowPx;
+    body = `<div class="td-hero"><span class="cat-chip a">SELL</span><p class="big" style="font-size:1.625rem;margin:.375rem 0 .125rem">${money(amt)}</p>
+        <p class="small muted">${q.toLocaleString('en-IN', { maximumFractionDigits: 4 })} units × ${price(p)} · ${niceDate(tr.date)}</p></div>
+      <section class="td-card"><p class="label">Result</p><div class="det-grid">
+        ${row('Cost (first in, first out)', money(cost))}${row(gain >= 0 ? 'Profit booked' : 'Loss booked', `${gain >= 0 ? '+' : '−'}${money(Math.abs(gain))}`, gain >= 0 ? 'pos' : 'neg')}
+        ${row('Return', cost ? `${gain >= 0 ? '+' : ''}${pct(gain / cost, 1)}` : '', gain >= 0 ? 'pos' : 'neg')}${row('Held for', heldD != null ? span(heldD) : '')}
+        ${tl ? row('Tax type', tl) : ''}${nowPx ? row('If you had kept them', `${money(ifHeld)} <span class="xs ${ifHeld > amt ? 'neg' : 'pos'}">${ifHeld > amt ? 'missed ' : 'saved '}${money(Math.abs(ifHeld - amt))}</span>`) : ''}</div>
+        ${td ? `<p class="xs muted" style="margin:.625rem 0 0">${td}</p>` : ''}</section>
+      ${from.length ? `<section class="td-card"><p class="label">Came from these buys (first in, first out)</p>${from.map(l => `<div class="kv small"><span>${niceDate(l.date)} · ${l.take.toLocaleString('en-IN', { maximumFractionDigits: 4 })} @ ${price(l.price)}</span><span class="${p >= l.price ? 'pos' : 'neg'}">${p >= l.price ? '+' : '−'}${money(Math.abs(l.take * (p - l.price)))}</span></div>`).join('')}</section>` : ''}`;
+  } else {
+    const inv = Number(a.invested) || 0;
+    body = `<div class="td-hero"><span class="cat-chip g">${esc(tr.kind.toUpperCase())}</span><p class="big" style="font-size:1.625rem;margin:.375rem 0 .125rem">${money(amt)}</p><p class="small muted">${niceDate(tr.date)}</p></div>
+      <section class="td-card"><div class="det-grid">${row('Yield on your cost', inv ? pct(amt / inv, 2) : '')}${row('Received in', acc ? esc(acc) : '')}${row('Note', tr.note ? esc(tr.note) : '')}</div></section>`;
+  }
+  if (tr.note && tr.kind !== 'dividend') body += `<p class="xs muted" style="margin:.5rem 0 0">${esc(tr.note)}</p>`;
+  sheet(a.name, `${body}<div class="row gap" style="margin-top:1rem"><button class="btn ghost grow" data-td="del">${icon('x', 'icon-svg i14')} Delete</button><button class="btn grow" data-td="edit">${icon('pencil', 'icon-svg i14')} Edit trade</button></div>`, { sub: a.asset_type, onMount(el, close) {
+    el.querySelector('[data-td=edit]').onclick = () => { close(); setTimeout(() => editTrade(tr), 260); };
+    el.querySelector('[data-td=del]').onclick = () => { close(); setTimeout(() => deleteTrade(tr), 260); };
+  } });
+}
 
 function editTrade(tr) {
   if (!tr) return;
