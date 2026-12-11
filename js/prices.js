@@ -1,5 +1,5 @@
 // Live prices for holdings.
-//  • Mutual funds: AMFI NAVs, read through api.mfapi.in (it republishes AMFI's NAVAll file daily; AMFI's own
+//  • Mutual funds: AMFI NAVs, read through api.mfapi.in, with mf.captnemo.in (by ISIN) as a backup (both republish AMFI's NAVAll file daily; AMFI's own
 //    file can't be read by a browser app because it doesn't allow cross-site requests).
 //  • Crypto: CoinGecko.   • Currency rates: open.er-api.com.
 //  • Stocks & ETFs (India, US, other exchanges): Google Finance, calculated inside your own Google Sheet.
@@ -60,11 +60,19 @@ export async function searchCrypto(q) {
 }
 
 // ── Quotes ──────────────────────────────────────────────────────────
-export async function quoteMF(code) {
-  const r = await json(`${MFAPI}/${code}/latest`);
-  const d = r.data?.[0]; if (!d) throw new Error('No NAV');
-  const [dd, mm, yy] = d.date.split('-');
-  return { price: Number(d.nav), date: `${yy}-${mm}-${dd}`, name: r.meta?.scheme_name };
+export async function quoteMF(code, isin = '') {
+  try {
+    const r = await json(`${MFAPI}/${code}/latest`);
+    const d = r.data?.[0]; if (!d) throw new Error('No NAV');
+    const [dd, mm, yy] = d.date.split('-');
+    return { price: Number(d.nav), date: `${yy}-${mm}-${dd}`, name: r.meta?.scheme_name };
+  } catch (e) {
+    // mfapi.in sometimes fails for a single scheme; a second public NAV service looks funds up by ISIN.
+    if (!isin) throw e;
+    const r = await json(`https://mf.captnemo.in/nav/${encodeURIComponent(isin)}`);
+    if (!(Number(r.nav) > 0)) throw e;
+    return { price: Number(r.nav), date: r.date, name: r.name };
+  }
 }
 export async function quoteCrypto(ids) {
   if (!ids.length) return {};
@@ -125,7 +133,7 @@ export async function linkAll() {
 export async function refreshOne(a) {
   if (!a.ticker) { const l = await findLink(a); if (!l) throw new Error('No live price found for this holding'); S.update('Assets', a.id, l); a = S.get('Assets', a.id); }
   const src = sourceOf(a.ticker); let q;
-  if (src === 'AMFI') q = await quoteMF(a.ticker.slice(5));
+  if (src === 'AMFI') q = await quoteMF(a.ticker.slice(5), a.isin);
   else if (src === 'CG') q = (await quoteCrypto([a.ticker.slice(3)]))[a.ticker.slice(3)];
   else { if (!S.getBackend()?.quotes) throw new Error('Share & ETF prices update when signed in with Google'); q = (await quoteStocks([a.ticker]))[a.ticker]; }
   if (!(q?.price > 0)) throw new Error('No price came back — try again in a moment');
@@ -159,7 +167,7 @@ export function refreshAll({ force = false } = {}) {
       if (q.currency && q.currency !== a.currency && ['INR', 'USD', 'EUR', 'GBP'].includes(q.currency)) patch.currency = q.currency;
       if (Math.abs(Number(a.last_price) - q.price) > 1e-9 || a.price_at !== patch.price_at) { S.update('Assets', a.id, patch); res.updated++; }
     };
-    await Promise.all(linked.filter(a => sourceOf(a.ticker) === 'AMFI').map(async a => { try { apply(a, await quoteMF(a.ticker.slice(5))); } catch { res.failed++; } }));
+    await Promise.all(linked.filter(a => sourceOf(a.ticker) === 'AMFI').map(async a => { try { apply(a, await quoteMF(a.ticker.slice(5), a.isin)); } catch { res.failed++; } }));
     const coins = linked.filter(a => sourceOf(a.ticker) === 'CG');
     try { const q = await quoteCrypto([...new Set(coins.map(a => a.ticker.slice(3)))]); coins.forEach(a => apply(a, q[a.ticker.slice(3)])); } catch { res.failed += coins.length; }
     const stocks = linked.filter(a => !['AMFI', 'CG'].includes(sourceOf(a.ticker)));
