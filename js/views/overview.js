@@ -1,3 +1,4 @@
+import * as P from '../prefs.js';
 import { nav } from '../nav.js';
 import * as S from '../store.js';
 import * as C from '../calc.js';
@@ -16,7 +17,7 @@ const CLASS_COLORS = { 'Equity': '#3b6fe0', 'Debt': '#0f9d8a', 'Real Estate': '#
 
 /** Data-quality nudges shown under Recent activity, like "Assign 1 expense to an account". */
 export function quickFixes() {
-  const d = new Set(JSON.parse(localStorage.getItem('mm_dismiss') || '[]')), out = [];
+  const d = P.dismissedSet(), out = [];
   const noAcc = S.all('Transactions').filter(t => t.type !== 'Transfer' && !t.account_id && t.date >= C.addMonths(C.ym(), -2) + '-01' && t.source !== 'Import');
   if (noAcc.length) out.push({ k: `fix:noacc:${noAcc.length}`, t: `Assign ${noAcc.length} ${noAcc.length === 1 ? 'entry' : 'entries'} to an account`, d: `${noAcc.length === 1 ? 'One entry' : noAcc.length + ' entries'} from the last 3 months ${noAcc.length === 1 ? "isn't" : "aren't"} linked to an account, so balances may be off.`, h: '#/money?noacc=1' });
   const unc = S.all('Transactions').filter(t => t.type !== 'Transfer' && C.categoryOf(t) === 'Uncategorised');
@@ -136,6 +137,7 @@ export function render(root) {
 
   root.innerHTML = `
   ${onboarding()}${dueBanner()}
+  <div class="ov-top"><div class="ov-col">
   <section class="card nw-card ${w.netWorth < 0 ? 'neg' : ''}">
     <div class="row between start" style="margin-bottom:.75rem"><span class="label">Net worth · ₹ INR</span><button class="as-of" data-asof>Prices as of ${snapDate}</button></div>
     <p class="big ${w.netWorth < 0 ? 'neg' : ''}">${inr(w.netWorth)}</p>
@@ -155,6 +157,7 @@ export function render(root) {
     <a href="#/wealth?tab=insights&view=snapshots"><span class="qi a">${icon('camera')}</span>Snapshot</a>
     <a href="#/more/import"><span class="qi g">${icon('download')}</span>Import</a>
   </div>
+  </div><div class="ov-col">
 
   <section class="card month3">
     <div class="row between base" style="margin-bottom:1rem"><span class="label">This month</span><span class="pill">${esc(mLabel)}</span></div>
@@ -180,6 +183,7 @@ export function render(root) {
       <b class="${x.tone === 'pos' ? 'pos' : ''}">${x.amt}</b></li>`).join('')}</ul>`
       : '<p class="muted small" style="padding:0 1rem 1rem">No entries yet.</p>'}
   </section>
+  </div></div>
   ${(() => { const fx = quickFixes(); return fx.length ? `<section class="fixes"><h2 class="label">A few quick fixes</h2><ul>${fx.map(f => `<li><span class="brand">${lucide('info', 'icon-svg i16')}</span><div class="grow" style="min-width:0"><p>${esc(f.t)}</p><p class="xs muted fx-d">${esc(f.d)}</p></div>
     <a class="fx-btn" href="${f.h}">Review →</a><button class="icon-btn" data-fix="${esc(f.k)}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></li>`).join('')}</ul></section>` : ''; })()}
 
@@ -226,7 +230,7 @@ export function render(root) {
     const cl = e.target.closest('[data-cls]')?.dataset.cls; if (cl) { ui.cls = cl; return render(root); }
     if (e.target.closest('[data-review]')) return reviewRecurring();
     const fk = e.target.closest('[data-fix]')?.dataset.fix;
-    if (fk) { const d = new Set(JSON.parse(localStorage.getItem('mm_dismiss') || '[]')); d.add(fk); localStorage.setItem('mm_dismiss', JSON.stringify([...d])); return render(root); }
+    if (fk) { P.dismiss(fk); return render(root); }
     const ao = e.target.closest('[data-asof]');
     if (ao) return asOfPop(ao);
     const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) return openAssetDetail(as);

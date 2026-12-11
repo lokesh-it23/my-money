@@ -19,14 +19,15 @@ function back(n = 1) { pendingBack++; history.go(-n); }
 /** Call once at start-up, after any sign-in redirect has been handled. */
 export function initNav() {
   const h = location.hash;
-  if (!h || isRoot(h)) { history.replaceState({ d: 0 }, '', base() + (h || '#/overview')); depth = 0; }
-  else { history.replaceState({ d: 0 }, '', base() + '#/overview'); history.pushState({ d: 1 }, '', base() + h); depth = 1; }
+  // The home page has a clean address (…/my-money/) — no "#/overview" on the end.
+  if (!h || isRoot(h)) { history.replaceState({ d: 0 }, '', base()); depth = 0; }
+  else { history.replaceState({ d: 0 }, '', base()); history.pushState({ d: 1 }, '', base() + h); depth = 1; }
 }
 
 /** Go to a page. replace=true swaps the current page instead of stacking a new one. */
 export function nav(hash, { replace = false } = {}) {
   run(() => {
-    if (location.hash === hash) return;
+    if (location.hash === hash || (isRoot(hash) && !location.hash)) return;
     if (replace) { replacing = true; location.replace(base() + hash); } else location.hash = hash;
   });
 }
@@ -71,13 +72,18 @@ new MutationObserver(muts => {
   for (const m of muts) {
     for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches(OVERLAYS) && !layers.some(l => l.el === n)) addLayer({ el: n, close: () => closeEl(n) });
     for (const n of m.removedNodes) if (n.nodeType === 1) { const L = layers.find(l => l.el === n); if (L) dismiss(L); }
+    if (m.type === 'attributes' && m.attributeName === 'hidden' && m.target.matches?.('.picker-pop, .link-res, [data-layer]')) {   // in-sheet drop-downs (bank picker…)
+      const n = m.target, L = layers.find(l => l.el === n);
+      if (!n.hidden && !L) addLayer({ el: n, close: () => { n.hidden = true; } }); else if (n.hidden && L) dismiss(L);
+      continue;
+    }
     if (m.type === 'attributes') {                 // a sheet starts closing (class "open" removed) → treat as closed now
       const n = m.target, L = layers.find(l => l.el === n);
       if (n.matches('.sheet-wrap') && L && L.wasOpen && !n.classList.contains('open')) dismiss(L);
       if (n.matches('.sheet-wrap') && L && n.classList.contains('open')) L.wasOpen = true;
     }
   }
-}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 
 window.addEventListener('popstate', e => {
   if (pendingBack > 0) { pendingBack--; if (!pendingBack) flush(); return; }
@@ -95,7 +101,7 @@ export function onHashChange() {
   if (replacing) { replacing = false; history.replaceState({ d: depth }, '', location.href); }
   else if (!st || st.d == null) { depth += 1; history.replaceState({ d: depth }, '', location.href); }
   else depth = st.d;
-  if (isRoot(location.hash)) depth = 0;
+  if (isRoot(location.hash)) { depth = 0; if (location.hash) history.replaceState({ d: 0 }, '', base()); }
   // Page changed: anything floating belonged to the old page.
   resetting = true; layers.length = 0; resetting = false;
   if (arriveReplace) { const h = arriveReplace; arriveReplace = null; nav(h, { replace: true }); return false; }
@@ -107,7 +113,7 @@ document.addEventListener('click', e => {
   const dh = e.target.closest?.('[data-href]'); if (dh && !e.target.closest('a,button,input,select,label')) { e.preventDefault(); nav(dh.dataset.href); return; }
   const a = e.target.closest?.('a[href^="#"]'); if (!a || e.defaultPrevented || a.target) return;
   const href = a.getAttribute('href');
-  if (a.closest('.bottom-nav')) { if (a.hasAttribute('data-more')) return; e.preventDefault(); goTab(href); return; }
+  if (a.closest('.bottom-nav, .side')) { if (a.hasAttribute('data-more')) return; e.preventDefault(); goTab(href); return; }
   if (a.closest('.back-link, .back') || a.matches('.back-link, .back')) { e.preventDefault(); goBack(href); return; }
   const inLayer = a.closest(OVERLAYS);
   if (inLayer) { e.preventDefault(); const L = layers.find(l => l.el === inLayer); if (L) { layers.splice(layers.indexOf(L), 1); L.close(); if (L.pushed) back(); } else closeEl(inLayer); nav(href); return; }

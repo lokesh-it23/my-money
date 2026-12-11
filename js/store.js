@@ -7,8 +7,10 @@ let db = Object.fromEntries(Object.keys(TABS).map(t => [t, []]));
 const listeners = new Set();
 export const status = { state: 'idle', pending: 0, error: null, lastSync: null };
 
-const cacheKey = () => `mm_cache_${backend.name}`;
-const queueKey = () => `mm_queue_${backend.name}`;
+// Each profile keeps its own offline copy and write queue on this device.
+const cid = () => backend.cacheId?.() || backend.name;
+const cacheKey = () => `mm_cache_${cid()}`;
+const queueKey = () => `mm_queue_${cid()}`;
 const readQueue = () => JSON.parse(localStorage.getItem(queueKey()) || '[]');
 const writeQueue = q => { localStorage.setItem(queueKey(), JSON.stringify(q)); status.pending = q.length; };
 
@@ -30,11 +32,27 @@ function normalize(tab, row) {
 
 export function useBackend(b) {
   backend = b;
+  // Move a copy saved before profiles existed (one cache per app) to this profile's slot.
+  if (cid() !== backend.name && !localStorage.getItem(cacheKey()) && localStorage.getItem(`mm_cache_${backend.name}`) && !cid().endsWith('_none')) {
+    localStorage.setItem(cacheKey(), localStorage.getItem(`mm_cache_${backend.name}`)); localStorage.removeItem(`mm_cache_${backend.name}`);
+    const q = localStorage.getItem(`mm_queue_${backend.name}`); if (q) { localStorage.setItem(queueKey(), q); localStorage.removeItem(`mm_queue_${backend.name}`); }
+  }
   const cached = JSON.parse(localStorage.getItem(cacheKey()) || 'null');
-  if (cached) db = Object.fromEntries(Object.keys(TABS).map(t => [t, Array.isArray(cached[t]) ? cached[t] : []]));   // older caches may lack newer tabs (e.g. Trades)
+  db = cached ? Object.fromEntries(Object.keys(TABS).map(t => [t, Array.isArray(cached[t]) ? cached[t] : []]))   // older caches may lack newer tabs (e.g. Trades)
+    : Object.fromEntries(Object.keys(TABS).map(t => [t, []]));
   status.pending = readQueue().length;
 }
 export const getBackend = () => backend;
+
+/** Switch to another profile: its saved copy shows at once, then it syncs. Unsaved changes of the current profile are sent first. */
+export async function switchProfile(id) {
+  try { await flush(); } catch {}
+  await backend.switchProfile(id);
+  useBackend(backend); emit();
+  return refresh();
+}
+/** A snapshot of the current profile's categories, rules and settings — to start a new profile with them. */
+export const setupCopy = () => ({ Categories: structuredClone(db.Categories), Rules: structuredClone(db.Rules), Settings: structuredClone(db.Settings) });
 
 function saveCache() { localStorage.setItem(cacheKey(), JSON.stringify(db)); }
 

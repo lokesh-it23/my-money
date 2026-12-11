@@ -5,10 +5,19 @@ import { icon } from '../icons.js';
 import * as P from '../prefs.js';
 import { esc, sheet, toast, confirmBox, inr, niceDate, privacy, togglePrivacy } from '../ui.js';
 import { TABS } from '../schema.js';
+import * as PUSH from '../push.js';
+/** Hand reminders to the phone: due ones now, dated ones for the background check. */
+export function pushNow() {
+  if (!PUSH.enabled()) return;
+  const now = notifications().map(n => ({ k: n.k, t: n.t, d: n.d, h: n.h })), up = [];
+  if (P.reminder('recurring')) for (const r of S.all('Recurring').filter(r => r.active)) { const nx = C.nextDue(r); if (nx) up.push({ k: `rec:${r.id}|${nx}`, t: `${r.description} is due`, d: `${r.type === 'Income' ? 'Expected' : 'Pay'} ${inr(r.amount)} · ${niceDate(nx)}`, h: '#/money/recurring', date: nx }); }
+  if (P.reminder('maturity')) for (const a of C.activeAssets()) if (a.maturity_date && a.maturity_date >= C.today()) up.push({ k: `mat:${a.id}|${a.maturity_date}`, t: `${a.name} matures today`, d: 'Renew it or record the payout', h: '#/wealth', date: a.maturity_date });
+  PUSH.deliver(now, up);
+}
 
 const ITEMS = [['shield', 'Essentials', '#/more/essentials'], ['target', 'Goals', '#/more/goals'], ['trend', 'Wealth insights', '#/wealth?tab=insights'],
   ['pie', 'Money insights', '#/money/insights'], ['sliders', 'Money settings', '#/money/settings'], ['calculator', 'Calculators', '#/more/calculators'],
-  ['repeat', 'Recurring', '#/money/recurring'], ['help', 'Help', '#/more/help'], ['settings', 'Settings', '#/more/settings']];
+  ['repeat', 'Recurring', '#/money/recurring'], ['up', 'Import', '#/more/import'], ['help', 'Help', '#/more/help'], ['settings', 'Settings', '#/more/settings']];
 
 function menuHtml() {
   const u = S.getBackend()?.currentUser() || {};
@@ -81,7 +90,7 @@ export function notifications() {
   const d = dismissed();   // a reminder you close stays closed until its text changes (new amount, new date…)
   return out.map(n => ({ ...n, k: 'rem:' + n.t + '|' + C.ym() })).filter(n => !d.has(n.k));
 }
-const dismissed = () => { try { return new Set(JSON.parse(localStorage.getItem('mm_dismiss') || '[]')); } catch { return new Set(); } };
+const dismissed = () => P.dismissedSet();
 /** Suggestions shown until done or dismissed (like getting-started tips). */
 export function suggestions() {
   const d = dismissed(), out = [], w = C.wealth();
@@ -110,7 +119,7 @@ export function openNotifications(anchor, app) {
   setTimeout(() => document.addEventListener('pointerdown', out, true));
   p.onclick = async e => {
     const k = e.target.closest('[data-dis]')?.dataset.dis;
-    if (k) { const d = dismissed(); d.add(k); localStorage.setItem('mm_dismiss', JSON.stringify([...d])); draw(); app?.rerender(); return; }
+    if (k) { P.dismiss(k); draw(); app?.rerender(); return; }
     if (e.target.closest('[data-snap]')) { close(); (await import('./overview.js')).takeSnapshot(); return; }
     if (e.target.closest('a')) close();
   };
@@ -126,7 +135,7 @@ function download(name, blob) { const a = document.createElement('a'); a.href = 
 export function renderSettings(root, { query, app }) {
   const tab = query.get('tab') || 'account';
   const b = S.getBackend(), u = b.currentUser() || {}, url = b.sheetUrl();
-  const tabs = [['account', 'Account'], ['preferences', 'Preferences'], ['data', 'Data']];
+  const tabs = [['account', 'Account'], ['profiles', 'Profiles'], ['preferences', 'Preferences'], ['data', 'Data']];
   let body = '';
   if (tab === 'account') body = `
     <section class="card"><div class="row gap"><span class="avatar">${esc((u.name || u.email || '?')[0].toUpperCase())}</span><div><b>${esc(u.name || '')}</b><br><span class="muted small">${esc(u.email || '')}</span></div></div>
@@ -145,7 +154,10 @@ export function renderSettings(root, { query, app }) {
       <div class="switch"><span>Hide totals (privacy mode)<span class="hint" style="display:block">Shows •••• instead of amounts</span></span><input type="checkbox" class="toggle" data-hide ${privacy.hidden ? 'checked' : ''}></div></section>
     <section class="card"><h2>Reminders</h2><p class="hint">Shown under the bell at the top. Changes take effect immediately.</p>
       ${[['recurring', 'Recurring payment reminders'], ['budget', 'Budget alerts'], ['maturity', 'Deposit maturity & money owed to you'], ['snapshot', 'Monthly snapshot reminder'], ['goals', 'Off-track goals']]
-        .map(([k, l]) => `<label class="switch"><span>${l}</span><input type="checkbox" class="toggle" data-rem="${k}" ${P.reminder(k) ? 'checked' : ''}></label>`).join('')}</section>
+        .map(([k, l]) => `<label class="switch"><span>${l}</span><input type="checkbox" class="toggle" data-rem="${k}" ${P.reminder(k) ? 'checked' : ''}></label>`).join('')}
+      <div style="border-top:1px solid var(--line);margin-top:.5rem;padding-top:.5rem"><label class="switch"><span><b style="font-weight:500">${icon('bell', 'icon-svg i14')} Phone notifications</b><span class="hint" style="display:block;margin:0">Show these reminders in your phone's notification bar, like other apps. ${PUSH.supported() ? (Notification.permission === 'denied' ? '<b class="neg">Blocked</b> — allow notifications for this site in Chrome settings.' : 'With the app installed on Android, Chrome checks about twice a day even when Finora is closed.') : 'This browser can\'t show notifications.'}</span></span>
+        <input type="checkbox" class="toggle" data-push ${PUSH.enabled() ? 'checked' : ''} ${PUSH.supported() ? '' : 'disabled'}></label>
+        ${PUSH.enabled() ? '<button class="link small" data-pushtest>Send a test notification</button>' : ''}</div></section>
     <section class="card"><h2>Currency</h2><p class="small">Totals are shown in <b>₹ INR</b>. Holdings in other currencies are converted with your rates.</p><a class="small" href="#/wealth?tab=allocation&view=geography">Set exchange rates →</a></section>`;
   if (tab === 'data') body = `
     <section class="card"><h2>Export data</h2><p class="hint">Export all your data (accounts, assets, liabilities, snapshots, goals, transactions) at any time. Your data is yours.</p>
@@ -154,8 +166,10 @@ export function renderSettings(root, { query, app }) {
     <section class="card"><h2>Reset data</h2><p class="hint">Permanently deletes all your accounts, assets, liabilities, snapshots, goals, transactions, recurring items and budgets. Categories and settings are kept. Export first.</p>
       <button class="btn danger ghost full" data-a="reset">Reset data</button></section>`;
   root.innerHTML = `<h1>Settings</h1><p class="muted">Account, preferences &amp; privacy</p>
-    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${body}`;
+    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : body}`;
+  if (tab === 'profiles') { import('./profiles.js').then(m => m.renderSettingsTab(root.querySelector('#pf-tab'), app)); return; }
   root.onclick = async e => {
+    if (e.target.closest('[data-pushtest]')) { PUSH.test(); return; }
     const t = e.target.closest('[data-set-theme]')?.dataset.setTheme; if (t) { P.setTheme(t); return app.rerender(); }
     const z = e.target.closest('[data-size]')?.dataset.size; if (z) { P.setTextSize(z); return app.rerender(); }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
@@ -172,6 +186,7 @@ export function renderSettings(root, { query, app }) {
   };
   root.onchange = e => {
     if (e.target.dataset.rem) { P.setReminder(e.target.dataset.rem, e.target.checked); app.rerender(); }
+    if (e.target.hasAttribute('data-push')) { (async () => { if (e.target.checked) { const r = await PUSH.enable(); if (r === 'granted') { toast('Phone notifications on'); PUSH.test(); pushNow(); } else { toast(r === 'denied' ? 'Notifications are blocked for this site — allow them in Chrome settings' : 'Notifications were not allowed', 'err'); } } else { await PUSH.disable(); toast('Phone notifications off'); } app.rerender(); })(); }
     if (e.target.hasAttribute('data-hide')) { togglePrivacy(); app.rerender(); }
   };
 }

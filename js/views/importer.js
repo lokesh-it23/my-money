@@ -113,13 +113,14 @@ function parseAssets(rows, defCls) {
   const hs = rows[hi].map(norm);
   const c = { name: pick(hs, ...A_NAME), qty: pick(hs, ...A_QTY), avg: pick(hs, ...A_AVG), inv: pick(hs, ...A_INV), cur: pick(hs, ...A_CUR), ltp: pick(hs, ...A_LTP), isin: pick(hs, 'isin'),
     cls: pick(hs, 'asset class', 'class'), type: pick(hs, 'asset type', 'type', 'product type', 'category'), ccy: pick(hs, 'currency'), date: pick(hs, 'bought on', 'purchase date', 'date', 'investment date'),
-    rate: pick(hs, 'interest rate', 'rate'), mat: pick(hs, 'maturity date', 'maturity'), notes: pick(hs, 'notes', 'note', 'remarks'), ticker: pick(hs, 'ticker', 'code', 'scheme code') };
+    rate: pick(hs, 'interest rate', 'rate'), hint: pick(hs, 'instrument type', 'sector', 'scheme type', 'sub category', 'category'), mat: pick(hs, 'maturity date', 'maturity'), notes: pick(hs, 'notes', 'note', 'remarks'), ticker: pick(hs, 'ticker', 'code', 'scheme code') };
   if (c.name < 0) throw new Error('No name column found (for example "Instrument", "Symbol", "Scheme Name" or "Name").');
   const fundFile = hs.some(h => /scheme|fund|nav|folio/.test(h));
   const [dCat, dType] = DEF_CLASS[defCls] || DEF_CLASS['Stocks & Equity'];
   const out = [];
   for (const r of rows.slice(hi + 1)) {
-    const name = String(r[c.name] ?? '').trim(); if (!name || /^(total|grand total)/i.test(name)) continue;
+    const name = String(r[c.name] ?? '').trim().replace(/-(E|BE|BZ|SM|ST|IV|GB)$/, ''); if (!name || /^(total|grand total)/i.test(name)) continue;
+    const hint = c.hint >= 0 ? String(r[c.hint] ?? '').trim() : '';
     const qty = c.qty >= 0 ? num(r[c.qty]) : 0, avg = c.avg >= 0 ? num(r[c.avg]) : 0, ltp = c.ltp >= 0 ? num(r[c.ltp]) : 0;
     let inv = c.inv >= 0 ? num(r[c.inv]) : 0, cur = c.cur >= 0 ? num(r[c.cur]) : 0;
     if (!inv && qty && avg) inv = qty * avg; if (!cur && qty && ltp) cur = qty * ltp; if (!cur) cur = inv; if (!inv) inv = cur;
@@ -130,12 +131,15 @@ function parseAssets(rows, defCls) {
     const known = Object.entries(C_TYPES()).find(([, ts]) => ts.includes(tv));
     if (known) { cat = cv && C_TYPES()[cv]?.includes(tv) ? cv : known[0]; type = tv; }
     else if (DEF_CLASS[cv] || DEF_CLASS[tv]) [cat, type] = DEF_CLASS[cv] || DEF_CLASS[tv];
+    else if ((/bees$|etf\b/i.test(name) || /^etf$/i.test(hint)) && !/\bfund\b/i.test(name))      // exchange-traded funds (GOLDBEES, ITBEES, NIFTYBEES…)
+      [cat, type] = /gold|silv/i.test(name) ? ['Commodities', 'Digital (ETF / SGB / MF)'] : /liquid|gilt|bond|bharat bond/i.test(name) ? ['Debt', 'ETF'] : ['Equity', 'ETF'];
     else if (/^INF/i.test(isin) || fundFile || /fund|scheme|growth|direct plan|idcw/i.test(name)) {
-      if (/liquid|overnight|money market/i.test(name)) [cat, type] = ['Debt', 'Liquid Fund'];
-      else if (/gilt|debt|bond|corporate|duration|credit risk|banking & psu|psu/i.test(name)) [cat, type] = ['Debt', 'Debt Mutual Fund'];
-      else if (/arbitrage/i.test(name)) [cat, type] = ['Equity', 'Arbitrage Fund'];
-      else if (/hybrid|balanced|asset allocation|multi asset/i.test(name)) [cat, type] = ['Equity', 'Hybrid Mutual Fund'];
-      else if (/gold|silver/i.test(name)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
+      const t = name + ' ' + hint;
+      if (/liquid|overnight|money market/i.test(t)) [cat, type] = ['Debt', 'Liquid Fund'];
+      else if (/^debt|gilt|debt|bond|corporate|duration|credit risk|banking (&|and) psu|psu/i.test(t)) [cat, type] = ['Debt', 'Debt Mutual Fund'];
+      else if (/arbitrage/i.test(t)) [cat, type] = ['Equity', 'Arbitrage Fund'];
+      else if (/hybrid|balanced|asset allocation|multi asset|equity savings/i.test(t)) [cat, type] = ['Equity', 'Hybrid Mutual Fund'];
+      else if (/gold|silver/i.test(t)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
       else [cat, type] = ['Equity', 'Equity Mutual Fund'];
     } else if (/^INE/i.test(isin)) [cat, type] = /bees|etf/i.test(name) ? ['Equity', 'ETF'] : ['Equity', 'Direct Stock'];
     else if (!isin && /(gold|silver)(bees|etf|case|iete)|gold.*etf|silver.*etf/i.test(name)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
@@ -143,7 +147,7 @@ function parseAssets(rows, defCls) {
     out.push({ name, category: cat, asset_type: type, units: qty || '', avg_price: avg || (qty && inv ? inv / qty : ''), invested: Math.round(inv * 100) / 100, current_value: Math.round(cur * 100) / 100,
       last_price: ltp || '', currency: c.ccy >= 0 && String(r[c.ccy]).trim() ? String(r[c.ccy]).trim().toUpperCase() : 'INR', bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
       interest_rate: c.rate >= 0 ? num(r[c.rate]) || '' : '', maturity_date: c.mat >= 0 ? toIsoDate(r[c.mat]) : '', notes: c.notes >= 0 ? String(r[c.notes]).trim() : '',
-      ticker: c.ticker >= 0 && String(r[c.ticker]).trim() ? String(r[c.ticker]).trim() : '' });
+      ticker: c.ticker >= 0 && String(r[c.ticker]).trim() ? String(r[c.ticker]).trim() : '', isin: /^IN[EF]/i.test(isin) ? isin.toUpperCase() : '' });
   }
   return { rows: out, header: rows[hi] };
 }
@@ -209,7 +213,7 @@ export async function render(root) {
   root.innerHTML = `<div style="margin-top:.75rem"><h1 style="margin:0">Import</h1><p class="page-sub">Bulk import assets, income &amp; expenses</p></div>
     <div style="margin:.75rem 0 1.25rem">${seg([['assets', 'Assets'], ['tx', 'Income &amp; Expenses']], ui.tab, 'tab')}</div>
     ${P ? previewHtml(P) : body}
-    <details class="icard recent-imp"><summary>${icon('chevr', 'icon-svg i14')}<b class="grow">Recent imports</b>${lg.length ? '' : '<span class="xs muted">none yet</span>'}</summary>${lg.length ? lg.map(x => `<div class="kv small"><span>${esc(x.file)} <span class="xs muted">· ${x.kind === 'assets' ? 'assets' : 'transactions'}</span></span><span>${x.n} rows · ${new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('') : ''}</details>`;
+    <details class="icard recent-imp" ${ui.logOpen ? 'open' : ''}><summary>${icon('chevr', 'icon-svg i14')}<b class="grow">Recent imports</b>${lg.length ? '' : '<span class="xs muted">none yet</span>'}</summary>${lg.length ? lg.map(x => `<div class="kv small"><span>${esc(x.file)} <span class="xs muted">· ${x.kind === 'assets' ? 'assets' : 'transactions'}</span></span><span>${x.n} rows · ${new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('') : ''}</details>`;
 
   const go = () => render(root);
   root.onclick = e => {
@@ -230,15 +234,23 @@ export async function render(root) {
     if (e.target.id === 'broker') { ui.broker = e.target.value; return go(); }
     if (e.target.id === 'bank') { ui.bank = e.target.value; return go(); }
     if (e.target.id === 'defcls') ui.defCls = e.target.value;
-    if (e.target.matches('[data-row]')) { ui.preview.rows[Number(e.target.dataset.row)]._on = e.target.checked; return go(); }
+    if (e.target.matches('[data-row]')) { ui.preview.rows[Number(e.target.dataset.row)]._on = e.target.checked; return counts(root); }   // no redraw: the list keeps its scroll position
   };
   // Bind the picker directly: on phones the page can redraw (sync on return from the file chooser) before a bubbling change event arrives.
+  root.querySelector('.recent-imp')?.addEventListener('toggle', e => { ui.logOpen = e.target.open; });
+  root.querySelectorAll('details.where').forEach(d => { d.open = !!ui.whereOpen; d.addEventListener('toggle', () => { ui.whereOpen = d.open; }); });
   const fi = root.querySelector('#file'); if (fi) fi.onchange = () => { const f = fi.files[0]; fi.value = ''; if (f) handle(f, go); };
   const dz = root.querySelector('#dz');
   if (dz) { dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = () => dz.classList.remove('over');
     dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) handle(e.dataTransfer.files[0], go); }; }
 }
 
+function counts(root) {
+  const P = ui.preview; if (!P) return; const on = P.rows.filter(r => r._on).length, upd = P.rows.filter(r => r._on && r._match).length;
+  const b = root.querySelector('[data-import]'); if (b) { b.disabled = !on; b.textContent = P.kind === 'assets' ? `Import ${on} holding${on === 1 ? '' : 's'}` : `Import ${on} entr${on === 1 ? 'y' : 'ies'}`; }
+  const all = root.querySelector('[data-all]'); if (all) all.checked = on === P.rows.length;
+  const sum = root.querySelector('[data-sum]'); if (sum && P.kind === 'assets') sum.textContent = `${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.`;
+}
 function pickBrand(anchor, list, cur, onPick) {
   document.querySelector('.brand-pop')?.remove();
   const p = document.createElement('div'); p.className = 'brand-pop';
@@ -258,6 +270,17 @@ function pickBrand(anchor, list, cur, onPick) {
 
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); }
 
+/** "Parag Parikh Flexi Cap Fund - Direct Plan - Growth" and "PARAG PARIKH FLEXI CAP FUND - DIRECT PLAN" are the same holding. */
+const NOISE = new Set(['fund', 'direct', 'plan', 'growth', 'option', 'regular', 'the', 'gr', 'dir', 'idcw', 'dividend', 'reinvestment', 'payout', 'ltd', 'limited', 'of', 'and', 'nse', 'bse', 'eq']);
+const tokens = n => String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w && !NOISE.has(w));
+export const normName = n => tokens(n).join(' ');
+function findExisting(r, live) {
+  if (r.isin) { const a = live.find(x => x.isin && x.isin.toUpperCase() === r.isin); if (a) return a; }
+  const t = tokens(r.name); if (!t.length) return null;
+  const sym = r.name.toUpperCase();
+  return live.find(a => normName(a.name) === t.join(' ')) || live.find(a => a.ticker && a.ticker.toUpperCase().replace(/^.*:/, '').replace(/\.(NS|BO)$/, '') === sym)
+    || live.find(a => { const u = tokens(a.name); if (u.length < 2 || t.length < 2) return false; const [s1, s2] = u.length <= t.length ? [u, t] : [t, u]; return s1.every(w => s2.includes(w)) && a.category === r.category; }) || null;
+}
 async function handle(file, go) {
   ui.busy = `Reading ${file.name}…`; ui.err = ''; go();
   try {
@@ -266,10 +289,13 @@ async function handle(file, go) {
     if (ui.tab === 'assets') {
       let list = [], errs = [];
       for (const sh of sheets) { try { list.push(...parseAssets(sh.rows, ui.aMode === 'standard' ? ui.defCls : 'Stocks & Equity').rows.map(r => ({ ...r, _sheet: sheets.length > 1 ? sh.name : '' }))); } catch (e) { errs.push(e.message); } }
+      // Zerodha's file has Equity, Mutual Funds AND a Combined sheet — keep each holding once.
+      const seenK = new Set(); list = list.filter(r => { const k = r.isin || normName(r.name); if (seenK.has(k)) return false; seenK.add(k); return true; });
       if (!list.length) throw new Error(errs[0] || 'No holdings found in that file.');
       if (list.length > 500) throw new Error('That file has more than 500 rows. Split it and import in parts.');
-      const existing = new Map(S.all('Assets').filter(a => a.status !== 'closed').map(a => [a.name.trim().toLowerCase(), a]));
-      list.forEach(r => { r._on = true; r._match = ui.update ? existing.get(r.name.toLowerCase())?.id || '' : ''; });
+      const live = S.all('Assets').filter(a => a.status !== 'closed');
+      // Update mode: matching holdings are updated. Append mode: they'd be duplicates, so they start unticked.
+      list.forEach(r => { const m = findExisting(r, live)?.id || ''; r._match = ui.update ? m : ''; r._dupe = !ui.update && !!m; r._on = !r._dupe; });
       ui.preview = { kind: 'assets', file: file.name, rows: list, sheets: sheets.length };
     } else {
       let list = [], errs = [];
@@ -290,9 +316,9 @@ function previewHtml(P) {
   if (P.kind === 'assets') {
     const upd = P.rows.filter(r => r._on && r._match).length;
     return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
-      <p class="small muted" style="margin:.25rem 0 .75rem">${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.</p>
+      <p class="small muted" data-sum style="margin:.25rem 0 .75rem">${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.</p>
       <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Units</span><span>Value</span></div>
-      ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.name)}</span><span class="xs muted">${esc(r.asset_type)}${r._match ? ' · <b style="color:var(--amber)">updates existing</b>' : ''}</span></span>
+      ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.name)}</span><span class="xs muted">${esc(r.asset_type)}${r._dupe ? ' · <b class="amber">already in Finora — skipped</b>' : ''}${r._dupe ? ' · <b style="color:var(--amber)">already in Finora — skipped</b>' : ''}${r._match ? ' · <b style="color:var(--amber)">updates existing</b>' : ''}</span></span>
         <span class="small">${r.units ? Number(r.units).toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '-'}</span><span class="small"><b>${inr(r.current_value)}</b><span class="xs muted" style="display:block">inv ${inr(r.invested)}</span></span></label>`).join('')}</div>
       <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${on ? '' : 'disabled'}>Import ${on} holding${on === 1 ? '' : 's'}</button></div></section>`;
   }
@@ -311,8 +337,8 @@ function doImport(go) {
     let added = 0, updated = 0; const trades = [];
     S.bulk(() => {
       for (const r of list) {
-        const { _on, _match, ...a } = r;
-        if (_match) { const ex = S.get('Assets', _match); S.update('Assets', _match, { units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
+        const { _on, _match, _sheet, _dupe, ...a } = r;
+        if (_match) { const ex = S.get('Assets', _match); S.update('Assets', _match, { isin: ex.isin || a.isin || '', units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
         else { const row = S.add('Assets', { ...a, geography: a.currency === 'INR' ? 'India' : 'Global', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
           trades.push({ asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position' }); added++; }
       }

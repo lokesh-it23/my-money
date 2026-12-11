@@ -1,7 +1,13 @@
 // Demo backend: same interface as the Google backend, but data lives only in this browser.
 import { TABS, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION } from './schema.js';
 
-const KEY = 'mm_demo_db_v2';
+const BASE_KEY = 'mm_demo_db_v2';
+// Profiles in demo mode: each one is its own data set in this browser.
+const PKEY = 'mm_demo_profiles', AKEY = 'mm_demo_profile';
+const readProfiles = () => { try { const l = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (Array.isArray(l) && l.length) return l; } catch {} return [{ id: 'main', name: 'Me', emoji: '🙂', color: '#2563eb', primary: true }]; };
+let active = localStorage.getItem(AKEY) || 'main';
+const KEYOF = id => id === 'main' ? BASE_KEY : `${BASE_KEY}_${id}`;
+let KEY = KEYOF(active);
 export const name = 'demo';
 export const isConfigured = () => true;
 export const sheetUrl = () => null;
@@ -12,7 +18,25 @@ const user = { email: 'demo@example.com', name: 'Demo user' };
 export async function signIn() { return user; }
 export function currentUser() { return user; }
 export function hasValidToken() { return true; }
-export function signOut() { localStorage.removeItem(KEY); db = null; }
+export function signOut() { readProfiles().forEach(p => localStorage.removeItem(KEYOF(p.id))); [PKEY, AKEY].forEach(k => localStorage.removeItem(k)); active = 'main'; KEY = KEYOF(active); db = null; }
+export const cacheId = () => active === 'main' ? 'demo' : `demo_${active}`;
+export async function listProfiles() { return readProfiles(); }
+export const activeProfile = () => active;
+export async function switchProfile(id) { active = id; KEY = KEYOF(id); localStorage.setItem(AKEY, id); db = null; await connect(); }
+export async function createProfile(meta, { copyFrom } = {}) {
+  const id = 'p' + Date.now().toString(36), list = readProfiles(); list.push({ id, ...meta }); localStorage.setItem(PKEY, JSON.stringify(list));
+  localStorage.setItem(KEYOF(id), JSON.stringify(blank(copyFrom))); return id;
+}
+export async function updateProfile(id, meta) { localStorage.setItem(PKEY, JSON.stringify(readProfiles().map(p => p.id === id ? { ...p, ...meta } : p))); }
+export async function deleteProfile(id) { localStorage.setItem(PKEY, JSON.stringify(readProfiles().filter(p => p.id !== id))); localStorage.removeItem(KEYOF(id)); }
+/** An empty data set: default categories and settings (optionally your categories, rules and settings from another profile). */
+function blank(copyFrom) {
+  const s = Object.fromEntries(Object.keys(TABS).map(t => [t, []]));
+  s.Categories = copyFrom?.Categories?.length ? structuredClone(copyFrom.Categories) : DEFAULT_CATEGORIES.map(c => ({ ...c }));
+  s.Settings = copyFrom?.Settings?.length ? structuredClone(copyFrom.Settings).filter(x => !/^(import_log|dismissed|fx_|profile_)/.test(x.key)) : Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) }).map(([key, value]) => ({ key, value, description: '' }));
+  if (copyFrom?.Rules) s.Rules = structuredClone(copyFrom.Rules);
+  return s;
+}
 
 const iso = d => d.toISOString().slice(0, 10);
 const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };

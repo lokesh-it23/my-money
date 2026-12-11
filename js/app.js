@@ -1,4 +1,5 @@
 import { nav, initNav, onHashChange } from './nav.js';
+import { applyCustomClasses } from './types.js';
 import * as S from './store.js';
 import * as google from './backend-google.js';
 import * as demo from './backend-demo.js';
@@ -10,16 +11,19 @@ import { openAddPicker } from './views/assets.js';
 import { openLoanForm } from './views/loans.js';
 import * as P from './prefs.js';
 import * as PX from './prices.js';
-import { openMore, openNotifications, notifications, suggestions } from './views/menu.js';
+import { openMore, openNotifications, notifications, suggestions, pushNow } from './views/menu.js';
 import * as overview from './views/overview.js';
 import * as money from './views/money.js';
 import * as accounts from './views/accounts.js';
 import * as wealth from './views/wealth.js';
 import * as more from './views/more.js';
+import * as PF from './views/profiles.js';
+import { menu } from './ui.js';
 
 const ROUTES = { '': overview, money, accounts, wealth, more };
 const NAV = [['', 'Overview', 'overview'], ['wealth', 'Wealth', 'wealth'], ['accounts', 'Accounts', 'bank'], ['money', 'Money', 'money'], ['more', 'More', 'more']];
 const app = { signOut, rerender: () => { shellIcons(); render(); } };
+document.addEventListener('click', e => { if (e.target.closest('[data-profiles]')) PF.openProfiles(app); });
 const main = () => document.getElementById('main');
 
 function route() {
@@ -29,6 +33,7 @@ function route() {
 }
 
 function render(animate = false) {
+  applyCustomClasses();
   const r = route();
   const el = main();
   if (!el) return;
@@ -37,6 +42,8 @@ function render(animate = false) {
   el.dataset.page = r.page || 'overview';
   closeFab();
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
+  const here = (location.hash || '#/').split('?')[0];
+  document.querySelectorAll('.side a[data-sp]').forEach(a => { const h = a.getAttribute('href').split('?')[0]; a.classList.toggle('on', h === '#/' ? r.page === '' || r.page === 'overview' : here === h || (h.split('/').length === 2 && here.startsWith(h + '/') && !document.querySelector(`.side a[href^="${here}"]`))); });
   const empty = ['Accounts', 'Assets', 'Liabilities', 'Transactions', 'Categories'].every(t => !S.all(t)?.length);
   if (empty && S.getBackend()?.name === 'google' && ['syncing', 'saving'].includes(S.status.state)) {
     el.innerHTML = `<div class="skel" style="height:11rem;margin-top:.75rem"></div><div class="skel" style="height:5rem"></div><div class="skel" style="height:8rem"></div><div class="skel" style="height:14rem"></div>`;
@@ -64,6 +71,8 @@ function shellIcons() {
   const eye = document.getElementById('eye'), bell = document.getElementById('bell');
   if (eye) eye.innerHTML = icon(privacy.hidden ? 'eyeoff' : 'eye');
   if (bell) { const n = notifications().length + suggestions().length; bell.innerHTML = icon('bell') + (n ? `<span class="badge">${n}</span>` : ''); }
+  const tp = document.getElementById('top-prof'), sp = document.getElementById('side-prof');
+  if (tp) tp.innerHTML = PF.pill('top'); if (sp) sp.innerHTML = PF.pill('side');
 }
 
 const FAB_ITEMS = [['Expense', 'up', 'neg'], ['Income', 'down', 'pos'], ['Transfer', 'swap', ''], ['Asset', 'coins', 'blue'], ['Liability', 'landmark', 'neg']];
@@ -82,7 +91,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFab(); 
 
 function shell() {
   document.getElementById('app').innerHTML = `
-    <header class="top"><a class="logo" href="#/">${LOGO}${esc(APP_NAME)}</a><div class="top-right"><button id="sync" class="sync"></button>
+    <aside class="side"><a class="logo" href="#/">${LOGO}${esc(APP_NAME)}</a>
+      <button class="side-add" id="side-add">${icon('plus', 'icon-svg i16')}<span class="grow" style="text-align:left">Add</span>${icon('chev', 'icon-svg i14')}</button>
+      <nav class="side-nav">${[['#/', 'overview', 'Overview'], ['#/wealth', 'wealth', 'Wealth'], ['#/accounts', 'bank', 'Accounts'], ['#/money', 'money', 'Money'], ['#/more/essentials', 'shield', 'Essentials'], ['#/more/goals', 'target', 'Goals']].map(([h, i, l]) => `<a href="${h}" data-sp>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
+      <p class="side-label">Tools</p>
+      <nav class="side-nav tools">${[['#/more/import', 'up', 'Import'], ['#/more/calculators', 'calculator', 'Calculators'], ['#/money/recurring', 'repeat', 'Recurring'], ['#/more/help', 'help', 'Help'], ['#/more/settings', 'settings', 'Settings']].map(([h, i, l]) => `<a href="${h}" data-sp>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
+      <div class="side-foot"><p class="side-label" style="margin:0 0 .375rem">Profile</p><div id="side-prof"></div></div></aside>
+    <header class="top"><a class="logo" href="#/">${LOGO}${esc(APP_NAME)}</a><span id="top-prof" class="top-prof"></span><div class="top-right"><button id="sync" class="sync"></button>
       <button id="eye" class="eye" aria-label="Show or hide amounts"></button><button id="bell" class="eye bell" aria-label="Notifications"></button></div></header>
     <div id="banner"></div>
     <main id="main"></main>
@@ -91,6 +106,9 @@ function shell() {
   document.querySelector('[data-more]').onclick = e => { e.preventDefault(); openMore(app); };
   document.getElementById('bell').onclick = e => openNotifications(e.currentTarget, app);
   document.getElementById('fab').onclick = toggleFab;
+  document.getElementById('side-add').onclick = e => menu(e.currentTarget, FAB_ITEMS.map(([l, i, c]) => ({ label: l, icon: `<span class="${c}">${icon(i)}</span>`,
+    onClick: () => l === 'Asset' ? openAddPicker('asset') : l === 'Liability' ? openAddPicker('liability') : openTxForm(null, { type: l }) })));
+  PF.load().then(shellIcons);
   shellIcons();
   document.getElementById('sync').onclick = () => {
     if (S.status.state === 'auth' || (S.getBackend()?.name === 'google' && !google.hasValidToken())) return google.signIn(false, { silent: true });
@@ -158,13 +176,16 @@ function signOut() {
   loginScreen();
 }
 
-S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) render(); else renderStatus(); });
+// Data changed while a sheet is open → redraw once it closes. Redrawing when nothing changed made the page flicker as sheets closed.
+let stale = false, pushT = 0;
+S.onChange(() => { clearTimeout(pushT); pushT = setTimeout(pushNow, 1500); });   // phone notifications follow the data
+S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) { stale = false; render(); } else { stale = true; renderStatus(); } });
 window.addEventListener('hashchange', () => {
   if (!onHashChange()) return;
   document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
   render(); scrollTo(0, 0);
 });
-window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap')) render(); });
+window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap') && stale) { stale = false; const y = scrollY; render(); scrollTo(0, y); } });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.getBackend()) return;
   if (S.getBackend().name === 'google' && !google.hasValidToken()) { S.status.state = 'auth'; renderStatus(); return; }

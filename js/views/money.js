@@ -4,11 +4,11 @@ import * as S from '../store.js';
 import * as C from '../calc.js';
 import { FREQUENCIES } from '../schema.js';
 import { inr, pct, esc, niceDate, monthLabel, sheet, options, formData, toast, confirmBox, bar, barChart, PALETTE } from '../ui.js';
-import { openTxForm } from './txform.js';
+import { openTxForm, pickCategory } from './txform.js';
 import { icon } from '../icons.js';
 import { menu, checklist } from '../ui.js';
 import { catEmoji, ACC_EMOJI } from '../cats.js';
-import { catBadge, catStyle, lucide } from '../caticons.js';
+import { catBadge, catStyle, lucide, accGlyph } from '../caticons.js';
 import { exportCsv } from './accounts.js';
 
 const state = { type: 'All', month: null, q: '', bMonth: null, period: 'Month', from: '', to: '' };
@@ -101,7 +101,7 @@ function transactions(root) {
   const [from, to] = txRange();
   const tot = C.totals(C.txInRange(from, to).filter(t => tstate.acc === 'All' || t.account_id === tstate.acc || t.to_account_id === tstate.acc));
   const accName = id => S.get('Accounts', id)?.name || '';
-  const accEmoji = id => { const a = S.get('Accounts', id); return a ? (a.icon || ACC_EMOJI[a.type] || '🏦') : ''; };
+  const accEmoji = id => { const a = S.get('Accounts', id); return a ? accGlyph(a, ACC_EMOJI[a.type]) : ''; };
   for (const id of [...tstate.sel]) if (!txs.some(t => t.id === id)) tstate.sel.delete(id);
   const selSum = txs.filter(t => tstate.sel.has(t.id)).reduce((s, t) => s + signed(t), 0);
   const filtersOn = !!tstate.cat || tstate.sort !== 'new' || tstate.min !== '' || tstate.max !== '';
@@ -427,7 +427,7 @@ function insights(root) {
       '-', ...[2, 3, 4, 5, 6, 7].map(i => C.addMonths(C.ym(), -i)).map(mm => ({ label: monthLabel(mm), icon: state.period === 'M:' + mm ? icon('check') : '<span style="width:1rem"></span>', onClick: () => { state.period = 'M:' + mm; insights(root); } }))]);
     const ab = e.target.closest('[data-iaccs]');
     if (ab) { const accs = S.all('Accounts').filter(a => a.status !== 'closed' && !a.archived);
-      return checklist(ab, 'Accounts', accs.map(a => ({ value: a.id, label: a.name, icon: `<span>${a.icon || ACC_EMOJI[a.type] || '🏦'}</span>`, note: a.type })), state.iAccs, v => { state.iAccs = v; insights(root); }); }
+      return checklist(ab, 'Accounts', accs.map(a => ({ value: a.id, label: a.name, icon: `<span>${accGlyph(a, ACC_EMOJI[a.type])}</span>`, note: a.type })), state.iAccs, v => { state.iAccs = v; insights(root); }); }
     const cb = e.target.closest('[data-icats]');
     if (cb) return checklist(cb, 'Categories', [{ group: 'Expense' }, ...S.categories('expense').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Expense', 'sm') })),
       { group: 'Income' }, ...S.categories('income').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Income', 'sm') }))], state.iCats, v => { state.iCats = v; insights(root); });
@@ -456,17 +456,23 @@ export function openRecurringForm(existing = null, preset = {}) {
     <div class="grid2"><label>Amount<input name="amount" type="number" step="any" value="${esc(r.amount)}" required></label>
       <label>Frequency<select name="frequency">${options(FREQUENCIES, r.frequency)}</select></label></div>
     <label>Description<input name="description" value="${esc(r.description)}" required placeholder="e.g. Rent, Salary, Netflix"></label>
-    <label>Category<select name="category" id="rf-cat"></select></label>
+    <p class="flabel">Category</p><button type="button" class="picker" id="rf-catb"></button><input type="hidden" name="category" value="${esc(r.category)}">
     <label>Account (optional)<select name="account_id">${options(accounts, r.account_id, { blank: 'None' })}</select></label>
     <div class="grid2"><label>Start date (first due)<input name="start_date" type="date" value="${esc(r.start_date)}" required></label>
       <label>End date (optional)<input name="end_date" type="date" value="${esc(r.end_date)}"></label></div>
     <label id="rf-hold">Adds to holding (Investment only)<select name="asset_id">${options(holdings, r.asset_id, { blank: 'None' })}</select></label>
     <div class="row gap">${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : ''}<button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
-    const f = el.querySelector('#rf'), cat = f.querySelector('#rf-cat');
-    const fill = () => { cat.innerHTML = options(S.categories(f.type.value === 'Income' ? 'income' : 'expense').filter(c => !c.hidden).map(c => c.name), r.category);
-      el.querySelector('#rf-hold').hidden = !(f.type.value === 'Expense' && cat.value === 'Investment'); };
-    fill(); f.onchange = e => { if (e.target.name === 'type') r.category = ''; fill(); };
+    const f = el.querySelector('#rf'), btn = el.querySelector('#rf-catb');
+    const kind = () => f.type.value === 'Income' ? 'income' : 'expense';
+    const fill = () => {             // the chosen category stays chosen (the old dropdown snapped back to the first one)
+      const v = f.category.value;
+      btn.innerHTML = v ? `<span class="row" style="gap:.5rem">${catBadge(v, f.type.value, 'sm')}${esc(v)}</span>${icon('chev', 'icon-svg i16 muted')}` : `<span class="muted">Choose…</span>${icon('chev', 'icon-svg i16 muted')}`;
+      el.querySelector('#rf-hold').hidden = !(f.type.value === 'Expense' && v === 'Investment'); };
+    fill();
+    btn.onclick = () => pickCategory(kind(), f.category.value, name => { f.category.value = name; fill(); });
+    f.onchange = e => { if (e.target.name === 'type') { f.category.value = ''; fill(); } };
     f.onsubmit = e => { e.preventDefault(); const d = formData(f); d.amount = Number(d.amount);
+      if (!d.category) return toast('Choose a category', 'err');
       if (d.category !== 'Investment') d.asset_id = '';
       if (existing) S.update('Recurring', existing.id, d);
       else S.add('Recurring', { ...d, active: true, last_generated: preset.generatedThrough || '' });

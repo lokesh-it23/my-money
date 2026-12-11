@@ -2,6 +2,7 @@ import { nav } from '../nav.js';
 // More: settings, categories, rules, data export, sign out.
 import * as S from '../store.js';
 import { esc, sheet, options, formData, toast, confirmBox } from '../ui.js';
+import { catBadge } from '../caticons.js';
 import * as goals from './goals.js';
 import * as essentials from './essentials.js';
 import * as calculators from './calculators.js';
@@ -39,18 +40,37 @@ function categoriesSheet() {
   } });
 }
 
+/** Budget rules: which categories count in your spending / income totals (budgets, insights, savings rate). */
+function budgetRules(onDone) {
+  const draw = el => {
+    const row = c => `<label class="cm-row" style="cursor:pointer">${catBadge(c.name, c.kind === 'income' ? 'Income' : 'Expense', 'sm')}<span class="grow">${esc(c.name)}</span><span class="xs muted">${c.exempt ? 'Not counted' : 'Counted'}</span><input type="checkbox" class="toggle" data-ex="${c.id}" ${c.exempt ? '' : 'checked'}></label>`;
+    el.querySelector('.sheet-body').innerHTML = `<p class="hint" style="margin-top:0">Turn a category off when it's money moving between your own pockets — investments, credit-card bills, transfers — so it doesn't inflate your spending or income.</p>
+      <p class="label" style="margin:.75rem 0 .375rem">Expense categories</p><div class="cm-list">${S.categories('expense').map(row).join('')}</div>
+      <p class="label" style="margin:1rem 0 .375rem">Income categories</p><div class="cm-list">${S.categories('income').map(row).join('')}</div>`;
+  };
+  sheet('Budget rules', '', { onMount(el) { draw(el);
+    el.addEventListener('change', e => { const id = e.target.dataset.ex; if (!id) return; S.update('Categories', id, { exempt: !e.target.checked }); e.target.previousElementSibling.textContent = e.target.checked ? 'Counted' : 'Not counted'; });
+  } });
+  addEventListener('mm:sheetclosed', function f() { removeEventListener('mm:sheetclosed', f); onDone?.(); });
+}
+
 function rulesSheet() {
   const draw = el => {
     const cats = S.categories().filter(c => !c.hidden).map(c => c.name);
     el.querySelector('.sheet-body').innerHTML = `<p class="hint">When you leave Category empty, the first rule whose text appears in the description picks the category.</p>
       <ul class="list">${S.all('Rules').map(r => `<li><div class="grow">“${esc(r.contains)}” → <b>${esc(r.category)}</b></div><button class="link small neg" data-del="${r.id}">Delete</button></li>`).join('') || '<li class="muted">No rules yet</li>'}</ul>
       <form class="form" id="newrule"><div class="grid2"><label>Description contains<input name="contains" required placeholder="e.g. swiggy"></label>
-      <label>Category<select name="category">${options(cats, '')}</select></label></div><button class="btn">Add rule</button></form>`;
-    el.querySelector('#newrule').onsubmit = e => { e.preventDefault(); S.add('Rules', formData(e.target)); draw(el); };
+      <label>Category<select name="category">${options(cats, '')}</select></label></div><button class="btn">Add rule</button></form>
+      ${S.all('Rules').length ? '<button class="btn ghost full" data-apply style="margin-top:.5rem">Apply rules to entries without a category</button>' : ''}`;
+    el.querySelector('#newrule').onsubmit = e => { e.preventDefault(); const d = formData(e.target); d.contains = d.contains.trim().toLowerCase(); if (!d.contains) return;
+      if (S.all('Rules').some(r => r.contains.toLowerCase() === d.contains)) return toast('A rule for that text already exists', 'err'); S.add('Rules', d); draw(el); };
   };
   sheet('Categorisation rules', '', { onMount(el) {
     draw(el);
-    el.addEventListener('click', e => { if (e.target.dataset.del) { S.remove('Rules', e.target.dataset.del); draw(el); } });
+    el.addEventListener('click', e => { if (e.target.dataset.del) { S.remove('Rules', e.target.dataset.del); draw(el); }
+      if (e.target.closest('[data-apply]')) { const rules = S.all('Rules'); let n = 0;
+        S.bulk(() => S.all('Transactions').filter(t => !t.category && t.type !== 'Transfer').forEach(t => { const r = rules.find(r => (t.description || '').toLowerCase().includes(String(r.contains).toLowerCase())); if (r) { S.update('Transactions', t.id, { category: r.category }); n++; } }));
+        toast(n ? `${n} entr${n === 1 ? 'y' : 'ies'} categorised` : 'No uncategorised entries matched'); } });
   } });
 }
 
@@ -88,7 +108,7 @@ export function renderMoneySettings(root) {
     <li><a href="#/money/recurring"><b>Recurring payments</b><span class="muted small" style="display:block">Rent, salary and bills that repeat. You confirm each one when it's due · ${S.all('Recurring').filter(r => r.active).length} of ${S.all('Recurring').length} active</span></a></li>
     <li><button data-act="cats"><b>Categories</b><span class="muted small" style="display:block">Add, rename, reorder, merge — choose icons and colours</span></button></li>
     <li><button data-act="rules"><b>Categorisation rules</b><span class="muted small" style="display:block">Send matching descriptions to a category · ${S.all('Rules').length} rules</span></button></li>
-    <li><button data-act="cats"><b>Budget rules</b><span class="muted small" style="display:block">Categories excluded from spending totals</span></button></li>
+    <li><button data-act="budget"><b>Budget rules</b><span class="muted small" style="display:block">Choose which categories count in spending and income totals</span></button></li>
   </ul></section>
   <section class="card"><p class="eyebrow">Exempt expense categories</p><p class="small">${exE.length ? `${exE.length} exempt: ${esc(exE.join(', '))}` : 'None exempt'}</p>
     <p class="eyebrow" style="margin-top:10px">Exempt income categories</p><p class="small">${exI.length ? esc(exI.join(', ')) : 'None exempt'}</p>
@@ -97,5 +117,6 @@ export function renderMoneySettings(root) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'cats') import('./catmanager.js').then(m => m.openCatManager('expense'));
     if (act === 'rules') rulesSheet();
+    if (act === 'budget') budgetRules(() => renderMoneySettings(root));
   };
 }

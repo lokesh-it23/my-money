@@ -71,7 +71,7 @@ export function hasValidToken() { token = savedToken(); return !!token; }
 export function signOut() {
   if (token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.access_token), { method: 'POST' }).catch(() => {});
   token = null; user = null; sheetId = null;
-  [TOKEN_KEY, 'mm_user', SHEET_KEY].forEach(k => localStorage.removeItem(k));
+  [TOKEN_KEY, 'mm_user', SHEET_KEY, PROF_KEY].forEach(k => localStorage.removeItem(k));
 }
 
 class AuthError extends Error { constructor() { super('Tap Sync to reconnect to Google'); this.auth = true; } }
@@ -97,27 +97,77 @@ async function api(url, opts = {}, attempt = 0) {
 
 // ── Finding / creating the user's sheet ─────────────────────────────
 async function findSheet() {
+  const files = await listFiles();
+  // Your main sheet is the one that isn't an extra profile (extra profiles carry profile_role=extra).
+  return (files.find(f => f.appProperties?.profile_role !== 'extra' && f.ownedByMe !== false) || files.find(f => f.appProperties?.profile_role !== 'extra') || files[0])?.id || null;
+}
+async function listFiles() {
   const q = `appProperties has { key='${SHEET_TAG.key}' and value='${SHEET_TAG.value}' } and trashed=false`;
-  const r = await api(`${DRIVE}?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc`);
-  return r.files?.[0]?.id || null;
+  const r = await api(`${DRIVE}?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime,createdTime,appProperties,ownedByMe,owners(displayName,emailAddress))&orderBy=modifiedTime desc&pageSize=50`);
+  return r.files || [];
 }
 
-async function createSheet() {
+// ── Profiles: one Google Sheet each (Me, Family, Parents…). All live in your Drive; switching just opens another sheet. ──
+const PROF_KEY = 'mm_profiles';
+export const cacheId = () => `google_${sheetId || 'none'}`;
+export const activeProfile = () => sheetId;
+const toProfile = f => { const a = f.appProperties || {}, extra = a.profile_role === 'extra';
+  return { id: f.id, name: a.profile_name || (extra ? f.name.replace(/^Finora\s*[–-]\s*/, '') : 'Me'), emoji: a.profile_emoji || (extra ? '👥' : '🙂'), color: a.profile_color || '#2563eb',
+    primary: !extra && f.ownedByMe !== false, shared: f.ownedByMe === false, owner: f.owners?.[0]?.displayName || f.owners?.[0]?.emailAddress || '' }; };
+export function cachedProfiles() { try { return JSON.parse(localStorage.getItem(PROF_KEY) || '[]'); } catch { return []; } }
+export async function listProfiles() {
+  try { const list = (await listFiles()).map(toProfile);
+    list.sort((x, y) => (y.primary - x.primary) || x.name.localeCompare(y.name));
+    if (sheetId && !list.some(p => p.id === sheetId)) list.push({ id: sheetId, name: 'Me', emoji: '🙂', color: '#2563eb', primary: true });
+    localStorage.setItem(PROF_KEY, JSON.stringify(list)); return list;
+  } catch (e) { const c = cachedProfiles(); if (c.length) return c; throw e; }
+}
+export async function switchProfile(id) { sheetId = id; localStorage.setItem(SHEET_KEY, id); tabIds = {}; headers = {}; try { await ensureSchema(); } catch (e) { if (!e.auth) throw e; } }
+export async function createProfile(meta, { copyFrom } = {}) {
+  const prev = sheetId;
+  const id = await createSheet(`Finora – ${meta.name}`, { profile_role: 'extra', profile_name: meta.name, profile_emoji: meta.emoji || '👥', profile_color: meta.color || '#2563eb' }, copyFrom);
+  sheetId = prev; headers = {}; tabIds = {}; if (prev) await ensureSchema().catch(() => {});
+  await listProfiles().catch(() => {});
+  return id;
+}
+export async function updateProfile(id, meta) {
+  const props = { profile_name: meta.name, profile_emoji: meta.emoji, profile_color: meta.color };
+  const p = cachedProfiles().find(x => x.id === id);
+  await api(`${DRIVE}/${id}`, { method: 'PATCH', body: JSON.stringify({ name: p?.primary ? SHEET_TITLE : `Finora – ${meta.name}`, appProperties: props }) });
+  await listProfiles().catch(() => {});
+}
+export async function deleteProfile(id) { await api(`${DRIVE}/${id}`, { method: 'PATCH', body: JSON.stringify({ trashed: true }) }); localStorage.removeItem(`mm_cache_google_${id}`); localStorage.removeItem(`mm_queue_google_${id}`); await listProfiles().catch(() => {}); }
+// Sharing a profile = sharing its Google Sheet. They get an email from Google; edits from either side sync.
+export async function shareProfile(id, email, role = 'writer') { return api(`${DRIVE}/${id}/permissions?sendNotificationEmail=true&emailMessage=${encodeURIComponent('I shared a Finora profile with you. Open Finora and sign in with this Google account to see it.')}`, { method: 'POST', body: JSON.stringify({ type: 'user', role, emailAddress: email }) }); }
+export async function listShares(id) { return (await api(`${DRIVE}/${id}/permissions?fields=permissions(id,emailAddress,role,displayName,type)`)).permissions || []; }
+export async function removeShare(id, permId) { return api(`${DRIVE}/${id}/permissions/${permId}`, { method: 'DELETE' }); }
+/** Open a profile someone shared with you, from its link. */
+export async function addSharedProfile(linkOrId) {
+  const id = (String(linkOrId).match(/[-\w]{25,}/) || [])[0]; if (!id) throw new Error('That doesn\'t look like a Google Sheets link.');
+  const f = await api(`${DRIVE}/${id}?fields=id,name,appProperties,ownedByMe,owners(displayName,emailAddress)`).catch(e => { throw new Error(e.status === 404 ? 'Can\'t open that sheet. Ask the owner to share it with this Google account, then try again.' : e.message); });
+  if (f.appProperties?.[SHEET_TAG.key] !== SHEET_TAG.value) throw new Error('That sheet isn\'t a Finora profile.');
+  await listProfiles().catch(() => {}); return f.id;
+}
+
+async function createSheet(title = SHEET_TITLE, extraProps = {}, copyFrom = null) {
   const sheets = Object.entries(TABS).map(([title, cols], i) => ({
     properties: { title, index: i, gridProperties: { frozenRowCount: 1, columnCount: Math.max(cols.length, 26) } },
     data: [{ rowData: [{ values: cols.map(c => ({ userEnteredValue: { stringValue: c }, userEnteredFormat: { textFormat: { bold: true } } })) }] }],
   }));
-  const ss = await api(SHEETS, { method: 'POST', body: JSON.stringify({ properties: { title: SHEET_TITLE }, sheets }) });
+  const ss = await api(SHEETS, { method: 'POST', body: JSON.stringify({ properties: { title }, sheets }) });
   await api(`${DRIVE}/${ss.spreadsheetId}`, {
     method: 'PATCH',
-    body: JSON.stringify({ appProperties: { [SHEET_TAG.key]: SHEET_TAG.value }, description: 'Data for the Finora app. Edit with care: the first row of each tab must stay as it is.' }),
+    body: JSON.stringify({ appProperties: { [SHEET_TAG.key]: SHEET_TAG.value, ...extraProps }, description: 'Data for the Finora app. Edit with care: the first row of each tab must stay as it is.' }),
   });
   sheetId = ss.spreadsheetId;
   headers = Object.fromEntries(Object.entries(TABS).map(([t, c]) => [t, [...c]]));
   // Seed categories and settings
-  await appendRows('Categories', DEFAULT_CATEGORIES.map(c => toRow('Categories', c)));
-  await appendRows('Settings', Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) })
-    .map(([key, value]) => [key, value, '']));
+  const cats = copyFrom?.Categories?.length ? copyFrom.Categories : DEFAULT_CATEGORIES;
+  await appendRows('Categories', cats.map(c => toRow('Categories', c)));
+  const sets = copyFrom?.Settings?.length ? copyFrom.Settings.filter(x => !/^(import_log|dismissed|fx_|profile_)/.test(x.key)).map(x => [x.key, x.value, x.description || ''])
+    : Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) }).map(([key, value]) => [key, value, '']);
+  await appendRows('Settings', sets);
+  if (copyFrom?.Rules?.length) await appendRows('Rules', copyFrom.Rules.map(r => toRow('Rules', r)));
   return sheetId;
 }
 
@@ -155,8 +205,8 @@ export async function connect() {
   localStorage.setItem(SHEET_KEY, sheetId);
   try { await ensureSchema(); }
   catch (e) {
-    if (e.status === 404 || e.status === 403) {  // sheet deleted or not accessible → start fresh
-      sheetId = await createSheet(); localStorage.setItem(SHEET_KEY, sheetId); await ensureSchema();
+    if (e.status === 404 || e.status === 403) {  // that profile's sheet was deleted or unshared → go back to your main sheet (or start fresh)
+      sheetId = (await findSheet().catch(() => null)) || await createSheet(); localStorage.setItem(SHEET_KEY, sheetId); await ensureSchema();
     } else throw e;
   }
   return sheetId;

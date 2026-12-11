@@ -4,7 +4,7 @@ import * as T from '../types.js';
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ASSET_CLASSES, ASSET_TYPES, GEOGRAPHIES } from '../schema.js';
-import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu, pickIcon } from '../ui.js';
+import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu, pickIcon, colorField, bindColorFields } from '../ui.js';
 import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 import * as PX from '../prices.js';
@@ -468,7 +468,7 @@ function bulkClass(el) {
     <div class="dlg-actions"><button class="btn full" id="bc-go" disabled>Change Class</button><button class="btn ghost full" data-close>Cancel</button></div>`, { center: true, sub: `Move ${n} selected asset${n === 1 ? '' : 's'} to a new class.`, onMount(m, close) {
     const draw = q => { const hits = all.filter(([c, t]) => !q || `${c} ${t}`.toLowerCase().includes(q));
       m.querySelector('#bc-l').innerHTML = (q ? '' : `<p class="micro">Common</p><div class="type-tiles2">${COMMON.map(([c, t, ic]) => `<button class="type-tile ${pick?.[1] === t && pick?.[0] === c ? 'on' : ''}" data-ct="${esc(c)}|${esc(t)}"><span class="tt-ic">${lucide(ic)}</span><span>${esc(t)}</span></button>`).join('')}</div><p class="micro" style="margin-top:.75rem">All types</p>`)
-        + `<div class="type-tiles2">${hits.map(([c, t]) => `<button class="type-tile ${pick?.[1] === t && pick?.[0] === c ? 'on' : ''}" data-ct="${esc(c)}|${esc(t)}"><span class="tt-ic" style="color:${CLASS_COLORS[c]}">${lucide(CLASS_ICON[c] || 'circle-dashed')}</span><span>${esc(t)}<span class="xs muted" style="display:block">${esc(c)}</span></span></button>`).join('')}</div>`; };
+        + `<div class="type-tiles2">${hits.map(([c, t]) => `<button class="type-tile ${pick?.[1] === t && pick?.[0] === c ? 'on' : ''}" data-ct="${esc(c)}|${esc(t)}"><span class="tt-ic" style="color:${CLASS_COLORS[c]}">${lucide(clsIcon(c) || 'circle-dashed')}</span><span>${esc(t)}<span class="xs muted" style="display:block">${esc(c)}</span></span></button>`).join('')}</div>`; };
     draw(''); const inp = m.querySelector('input'); inp.oninput = () => draw(inp.value.toLowerCase());
     m.addEventListener('click', e => { const ct = e.target.closest('[data-ct]')?.dataset.ct; if (ct) { pick = ct.split('|'); m.querySelector('#bc-go').disabled = false; draw(inp.value.toLowerCase()); } });
     m.querySelector('#bc-go').onclick = () => { S.bulk(() => state.sel.forEach(id => S.update('Assets', id, { category: pick[0], asset_type: pick[1] }))); close(); toast(`Moved to ${pick[1]}`); };
@@ -498,7 +498,8 @@ const BASE_LOAN_ICON = { 'Home Loan': 'house', 'Vehicle Loan': 'car', 'Personal 
   'Business Loan': 'building-2', 'Friends / Family': 'users', 'Other': 'circle-dashed' };
 /** Icon name per loan type — your own types included. */
 export const LOAN_ICON = new Proxy(BASE_LOAN_ICON, { get: (o, k) => o[k] || T.customLoanIcon(k) });
-const typeIcon = (cls, type) => T.customAssetIcon(cls, type) || CLASS_ICON[cls] || 'circle-dashed';
+const typeIcon = (cls, type) => T.customAssetIcon(cls, type) || CLASS_ICON[cls] || T.classIcon(cls) || 'circle-dashed';
+const clsIcon = c => CLASS_ICON[c] || T.classIcon(c) || 'shapes';
 export async function openAddPicker(mode = 'asset') {
   const { LIABILITY_TYPES } = await import('../schema.js');
   const { openLoanForm } = await import('./loans.js');
@@ -509,8 +510,8 @@ export async function openAddPicker(mode = 'asset') {
         <button type="button" class="type-tile new" data-newtype="loan"><span class="tt-ic">${lucide('plus')}</span><span>New loan type</span></button></div>${T.customLoanTypes().length ? '<button type="button" class="link xs" data-mytypes="loan" style="margin-top:.75rem">Edit your loan types →</button>' : ''}`
     : q ? `<div class="type-tiles2">${ASSET_CLASSES.flatMap(c => T.assetTypesFor(c).filter(t => t.toLowerCase().includes(q)).map(t => tile(c, t, typeIcon(c, t)))).join('') || '<p class="hint">No type matches.</p>'}<button type="button" class="type-tile new" data-newtype="asset"><span class="tt-ic">${lucide('plus')}</span><span>Create “${esc(q)}”</span></button></div>`
     : `<p class="micro" style="margin:.25rem 0 .5rem">Common</p><div class="type-tiles2">${COMMON.map(([c, t, ic]) => tile(c, t, ic)).join('')}</div>
-       <p class="micro" style="margin:1rem 0 .5rem">All categories</p><div class="type-tiles2">${ASSET_CLASSES.map(c => `<button type="button" class="type-tile ${open === c ? 'on' : ''}" data-open="${esc(c)}"><span class="tt-ic" style="color:${CLASS_COLORS[c]};background:color-mix(in srgb, ${CLASS_COLORS[c] || '#999'} 13%, var(--card))">${lucide(CLASS_ICON[c])}</span><span>${esc(c)}<span class="xs muted" style="display:block">${(ASSET_TYPES[c] || []).length} type${(ASSET_TYPES[c] || []).length === 1 ? '' : 's'}</span></span></button>
-         ${open === c ? `<div class="type-sub">${T.assetTypesFor(c).map(t => tile(c, t, typeIcon(c, t))).join('')}<button type="button" class="type-tile new" data-newtype="asset" data-ncls="${esc(c)}"><span class="tt-ic">${lucide('plus')}</span><span>New ${esc(c)} type</span></button></div>` : ''}`).join('')}</div>`;
+       <p class="micro" style="margin:1rem 0 .5rem">All categories</p><div class="type-tiles2">${ASSET_CLASSES.map(c => `<button type="button" class="type-tile ${open === c ? 'on' : ''}" data-open="${esc(c)}"><span class="tt-ic" style="color:${CLASS_COLORS[c]};background:color-mix(in srgb, ${CLASS_COLORS[c] || '#999'} 13%, var(--card))">${lucide(clsIcon(c))}</span><span>${esc(c)}<span class="xs muted" style="display:block">${(ASSET_TYPES[c] || []).length} type${(ASSET_TYPES[c] || []).length === 1 ? '' : 's'}</span></span></button>
+         ${open === c ? `<div class="type-sub">${T.assetTypesFor(c).map(t => tile(c, t, typeIcon(c, t))).join('')}<button type="button" class="type-tile new" data-newtype="asset" data-ncls="${esc(c)}"><span class="tt-ic">${lucide('plus')}</span><span>New ${esc(c)} type</span></button></div>` : ''}`).join('')}<button type="button" class="type-tile new" data-newclass><span class="tt-ic">${lucide('plus')}</span><span>New category</span></button></div>${T.customClasses().length ? '<button type="button" class="link xs" data-myclasses style="margin-top:.75rem">Edit your categories →</button>' : ''}`;
   sheet('Add', `<div class="seg full">${[['asset', 'Asset'], ['liability', 'Liability']].map(([k, l]) => `<button type="button" data-mode="${k}" class="${mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="page-sub" id="ap-step">Step 1 of 2: select ${mode === 'liability' ? 'loan' : 'asset'} type</p>
     <input type="search" class="search" id="ap-q" placeholder="Search types…" style="width:100%;margin:.25rem 0 .75rem" ${mode === 'liability' ? 'hidden' : ''}><div id="ap-body">${body()}</div>`, { onMount(el, close) {
@@ -525,7 +526,30 @@ export async function openAddPicker(mode = 'asset') {
       const nt = e.target.closest('[data-newtype]'); if (nt) return typeSheet(nt.dataset.newtype, { name: q && nt.dataset.newtype === 'asset' ? el.querySelector('#ap-q').value.trim() : '', cls: nt.dataset.ncls || open || 'Other' }, null, it => {
         close(); setTimeout(() => it.kind === 'loan' ? openLoanForm(null, { type: it.name }) : openAssetForm(null, { category: it.cls, asset_type: it.name }), 260); });
       const mt = e.target.closest('[data-mytypes]'); if (mt) return myTypes(mt.dataset.mytypes, redraw);
+      if (e.target.closest('[data-newclass]')) return classSheet(null, it => { open = it.name; redraw(); });
+      if (e.target.closest('[data-myclasses]')) return sheet('Your asset categories', `<div class="cm-list">${T.customClasses().map(c => `<button class="cm-row" data-ec="${esc(c.name)}"><span class="tt-ic" style="color:${c.color};background:color-mix(in srgb, ${c.color} 13%, var(--card))">${lucide(c.icon || 'shapes')}</span><span class="grow" style="text-align:left">${esc(c.name)}</span><span class="xs muted">${S.all('Assets').filter(a => a.category === c.name).length} holdings</span></button>`).join('')}</div>`,
+        { center: true, onMount(m, cl) { m.querySelector('.cm-list').onclick = ev => { const n = ev.target.closest('[data-ec]')?.dataset.ec; if (n) { cl(); classSheet(T.customClasses().find(c => c.name === n), () => redraw()); } }; } });
     };
+  } });
+}
+
+/** Create or edit your own asset category (class) with a colour and icon — then add types inside it. */
+function classSheet(existing, onDone) {
+  let ic = existing?.icon || 'shapes';
+  sheet(existing ? 'Edit category' : 'New asset category', `<form class="form" id="ncf">
+    <div class="row gap" style="align-items:center"><button type="button" class="tt-ic big" id="nc-prev" aria-label="Change icon"></button><label class="grow" style="margin:0">Name *<input name="name" required maxlength="30" value="${esc(existing?.name || '')}" placeholder="e.g. Collectibles, Business, Vehicles"></label></div>
+    <p class="flabel">Icon</p><button type="button" class="picker" id="nc-ic"><span id="nc-icn">${lucide(ic, 'icon-svg i16')} ${esc(ic.replace(/-/g, ' '))}</span>${icon('chev', 'icon-svg i16 muted')}</button>
+    <p class="flabel">Colour</p>${colorField('color', existing?.color || '#7c3aed')}
+    <p class="hint">It shows in allocation, targets and filters like the built-in ones. Add types inside it next (or just use “Other”).</p>
+    <div class="row gap" style="margin-top:1rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${existing ? 'Save' : 'Create'}</button></div></form>`, { onMount(el, close) {
+    const f = el.querySelector('#ncf');
+    const prev = () => { const c = f.color.value, p = el.querySelector('#nc-prev'); p.style.color = c; p.style.background = `color-mix(in srgb, ${c} 13%, var(--card))`; p.innerHTML = lucide(ic); };
+    prev(); bindColorFields(el, prev);
+    const choose = () => pickIcon({ current: ic, color: f.color.value }, n => { ic = n; el.querySelector('#nc-icn').innerHTML = `${lucide(ic, 'icon-svg i16')} ${esc(ic.replace(/-/g, ' '))}`; prev(); });
+    el.querySelector('#nc-ic').onclick = choose; el.querySelector('#nc-prev').onclick = choose;
+    f.onsubmit = e => { e.preventDefault(); const name = f.name.value.trim(); if (!name) return;
+      if (ASSET_CLASSES.some(c => c.toLowerCase() === name.toLowerCase()) && name !== existing?.name) return toast('That category already exists', 'err');
+      T.saveClass({ name, color: f.color.value, icon: ic }, existing?.name); close(); toast(existing ? 'Saved' : `“${name}” created`); onDone?.({ name }); };
   } });
 }
 

@@ -1,6 +1,7 @@
 // Asset and loan types, including the ones you create yourself (kept in Settings, so they sync with your sheet).
 import * as S from './store.js';
-import { LIABILITY_TYPES, ASSET_TYPES } from './schema.js';
+import { LIABILITY_TYPES, ASSET_TYPES, ASSET_CLASSES } from './schema.js';
+import { CLASS_COLORS } from './ui.js';
 
 export const customLoanTypes = () => S.settingJSON('custom_loan_types', []);     // [{ name, icon }]
 export const customAssetTypes = () => S.settingJSON('custom_asset_types', []);   // [{ name, cls, icon }]
@@ -24,3 +25,21 @@ export function removeCustomType(kind, item) {
   S.setSetting(key, JSON.stringify(S.settingJSON(key, []).filter(t => !(t.name === item.name && (kind === 'loan' || t.cls === item.cls)))));
 }
 export const typeInUse = (kind, item) => kind === 'loan' ? S.all('Liabilities').filter(l => l.type === item.name).length : S.all('Assets').filter(a => a.asset_type === item.name && a.category === item.cls).length;
+
+// Your own asset categories (classes), e.g. "Collectibles" or "Business". They join the built-in list everywhere:
+// allocation, targets, filters, the add picker. Applied on every redraw so a sync from another device shows up.
+export const customClasses = () => S.settingJSON('custom_asset_classes', []);   // [{ name, color, icon }]
+const BUILTIN = [...ASSET_CLASSES];
+export function applyCustomClasses() {
+  const own = customClasses().filter(c => c.name && !BUILTIN.includes(c.name));
+  const want = [...BUILTIN.filter(c => c !== 'Other'), ...own.map(c => c.name), 'Other'];
+  ASSET_CLASSES.length = 0; ASSET_CLASSES.push(...want);
+  for (const c of own) { ASSET_TYPES[c.name] ||= ['Other']; CLASS_COLORS[c.name] = c.color || CLASS_COLORS[c.name] || '#64748b'; }
+}
+export const classIcon = cls => customClasses().find(c => c.name === cls)?.icon;
+export function saveClass(item, oldName) {
+  const list = customClasses().filter(c => c.name !== (oldName || item.name)); list.push(item);
+  S.setSetting('custom_asset_classes', JSON.stringify(list));
+  if (oldName && oldName !== item.name) S.bulk(() => S.all('Assets').filter(a => a.category === oldName).forEach(a => S.update('Assets', a.id, { category: item.name })));
+  applyCustomClasses();
+}

@@ -15,9 +15,13 @@ export const textSize = () => get('mm_text', '1');
 export function applyTextSize(z = textSize()) { document.documentElement.style.fontSize = (16 * Number(z || 1)) + 'px'; }
 export function setTextSize(z) { set('mm_text', z); applyTextSize(z); }
 
-// In-app reminder switches
-export const reminder = k => get('mm_rem_' + k, '1') === '1';
-export const setReminder = (k, on) => set('mm_rem_' + k, on ? '1' : '0');
+// Reminder switches and dismissed notifications are kept in your sheet (Settings), so the installed app,
+// the browser and your other devices all show the same notifications.
+import * as S from './store.js';
+export const reminder = k => { const r = S.settingJSON('reminders', null); return r && k in r ? !!r[k] : get('mm_rem_' + k, '1') === '1'; };
+export const setReminder = (k, on) => { set('mm_rem_' + k, on ? '1' : '0'); S.setSetting('reminders', JSON.stringify({ ...S.settingJSON('reminders', {}), [k]: !!on })); };
+export function dismissedSet() { let local = []; try { local = JSON.parse(get('mm_dismiss', '[]')); } catch {} return new Set([...S.settingJSON('dismissed', []), ...local]); }
+export function dismiss(k) { const d = [...dismissedSet(), k].slice(-300); set('mm_dismiss', JSON.stringify(d)); S.setSetting('dismissed', JSON.stringify(d)); }
 
 // Install prompt (Android/desktop Chrome)
 export let installEvent = null;

@@ -3,16 +3,16 @@ import { nav, goBack } from '../nav.js';
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ACCOUNT_TYPES } from '../schema.js';
-import { inr, esc, sheet, formData, toast, confirmBox, menu, options, colorField, bindColorFields } from '../ui.js';
+import { inr, esc, sheet, formData, toast, confirmBox, menu, options, colorField, bindColorFields, pickIcon } from '../ui.js';
 import { icon } from '../icons.js';
 import { PROVIDERS, providerKind, ACC_EMOJI, ACC_GROUP, ACC_ICONS, ACC_COLORS, catEmoji } from '../cats.js';
 import { openTxForm } from './txform.js';
-import { catBadge, catStyle, lucide } from '../caticons.js';
+import { catBadge, catStyle, lucide, accGlyph } from '../caticons.js';
 import { LOAN_ICON } from './assets.js';
 import { CURRENCIES } from './assets.js';
 
 const ui = { closed: new Set(['LOANS']), tab: 'tx' };
-const accIcon = a => a.icon || ACC_EMOJI[a.type] || '🏦';
+const accIcon = a => accGlyph(a, ACC_EMOJI[a.type] || '🏦');
 const accColor = a => a.color || ACC_COLORS[Math.max(0, ACCOUNT_TYPES.indexOf(a.type))];
 const tile = a => `<span class="acc-tile" style="background:color-mix(in srgb, ${accColor(a)} 14%, var(--card))">${accIcon(a)}</span>`;
 const KEBAB = '<svg class="icon-svg i16" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/></svg>';
@@ -41,7 +41,8 @@ export function openAccountForm(existing = null, preset = {}) {
     <p class="flabel">Colour</p>
     ${colorField('color', a.color || '#64748b')}
     <p class="flabel">Icon</p>
-    <div class="icon-pick">${['', ...ACC_ICONS].map(i => `<label><input type="radio" name="icon" value="${i}" ${(a.icon || '') === i ? 'checked' : ''}><span>${i || 'Auto'}</span></label>`).join('')}</div>
+    <div class="icon-pick" id="acc-ic">${['', ...ACC_ICONS, ...((a.icon || '').startsWith('i:') ? [a.icon] : [])].map(i => `<label><input type="radio" name="icon" value="${i}" ${(a.icon || '') === i ? 'checked' : ''}><span>${i ? accGlyph({ icon: i }) : 'Auto'}</span></label>`).join('')}
+      <button type="button" class="ic-more" id="acc-icmore">${lucide('plus', 'icon-svg i14')} More</button></div>
     <div class="tog-card">
       ${existing?.is_default ? '' : `<label class="switch"><span><b>${icon('star', 'icon-svg i14')} Set as default account</b><span class="hint">Pre-selected when adding expenses or income.</span></span><input type="checkbox" class="toggle" name="make_default"></label>`}
       <label class="switch"><span><b>${lucide('shield', 'icon-svg i14')} Part of emergency fund</b><span class="hint">Counts toward your runway in Essentials.</span></span><input type="checkbox" class="toggle" name="emergency_fund" ${a.emergency_fund ? 'checked' : ''}></label>
@@ -50,6 +51,10 @@ export function openAccountForm(existing = null, preset = {}) {
     <div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${existing ? 'Save Changes' : 'Add Account'}</button></div>
   </form>`, { center: true, onMount(el, close) {
     bindColorFields(el);
+    el.querySelector('#acc-icmore').onclick = () => pickIcon({ color: el.querySelector('#acf [name=color]').value, title: 'Account icon' }, n => {
+      const wrap = el.querySelector('#acc-ic'), v = 'i:' + n; let r = wrap.querySelector(`input[value="${v}"]`);
+      if (!r) { const lab = document.createElement('label'); lab.innerHTML = `<input type="radio" name="icon" value="${v}"><span>${lucide(n, 'icon-svg i16')}</span>`; wrap.insertBefore(lab, el.querySelector('#acc-icmore')); r = lab.querySelector('input'); }
+      r.checked = true; });
     const f = el.querySelector('#acf'), pop = el.querySelector('#prov-pop'), list = el.querySelector('#prov-list'), q = el.querySelector('#prov-q');
     const setProv = v => { f.bank.value = v; el.querySelector('#prov-btn span').innerHTML = esc(v) || '<span class="muted">Choose…</span>'; pop.hidden = true; if (!f.name.value) f.name.value = v; };
     const drawList = () => {

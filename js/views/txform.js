@@ -3,12 +3,12 @@ import * as S from '../store.js';
 import { today, categoryOf, activeAccounts, accountBalance } from '../calc.js';
 import { sheet, esc, options, toast, confirmBox, menu, inr } from '../ui.js';
 import { icon } from '../icons.js';
-import { catBadge, lucide } from '../caticons.js';
+import { catBadge, lucide, accGlyph } from '../caticons.js';
 import { ACC_EMOJI } from '../cats.js';
 import { FREQUENCIES } from '../schema.js';
 
 const defaultAcc = () => (S.all('Accounts').find(a => a.is_default && !a.archived) || S.all('Accounts').find(a => !a.archived))?.id || '';
-const accLabel = id => { const a = S.get('Accounts', id); return a ? `<span class="acc-pill">${a.icon || ACC_EMOJI[a.type] || '🏦'} ${esc(a.name)}</span>` : '<span class="muted">None</span>'; };
+const accLabel = id => { const a = S.get('Accounts', id); return a ? `<span class="acc-pill">${accGlyph(a, ACC_EMOJI[a.type])} ${esc(a.name)}</span>` : '<span class="muted">None</span>'; };
 const fmtDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Category grid in its own sheet. Calls onPick(name). */
@@ -134,7 +134,7 @@ export function openTxForm(existing = null, defaults = {}) {
         el.querySelector('.sheet-head h2').textContent = title(); f.description.placeholder = k === 'Income' ? 'Salary' : 'What was this for?'; drawCat(); }
       if (e.target.closest('[data-calc]')) calculator(el.querySelector('#amt-row'), amt.value, v => { amt.value = v; });
       const accBtn = e.target.closest('[data-acc]');
-      if (accBtn) menu(accBtn, activeAccounts().map(a => ({ label: `${a.name} · ${inr(accountBalance(a))}`, icon: `<span>${a.icon || ACC_EMOJI[a.type] || '🏦'}</span>`,
+      if (accBtn) menu(accBtn, activeAccounts().map(a => ({ label: `${a.name} · ${inr(accountBalance(a))}`, icon: `<span>${accGlyph(a, ACC_EMOJI[a.type])}</span>`,
         onClick: () => { t.account_id = a.id; accBtn.innerHTML = accLabel(a.id); } })).concat(activeAccounts().length ? [] : [{ label: 'No accounts yet — add one in Accounts', disabled: true }]));
       if (e.target.closest('[data-noacc]')) { t.account_id = ''; el.querySelector('[data-acc]').innerHTML = accLabel(''); e.target.closest('[data-noacc]').remove(); }
       if (e.target.closest('[data-rec]')) el.querySelector('.rec-pop').hidden = !el.querySelector('.rec-pop').hidden;
@@ -173,7 +173,7 @@ export function openTransferForm(existing = null, defaults = {}) {
       <a class="btn full" href="#/accounts?new=1">Add another account</a>`);
   }
   const t = existing || { date: today(), amount: '', account_id: defaults.account_id || defaultAcc(), to_account_id: '', description: '', tags: '' };
-  const opts = sel => options(S.all('Accounts').filter(a => !a.archived || a.id === sel).map(a => [a.id, `${a.icon || ACC_EMOJI[a.type] || '🏦'} ${a.name}`]), sel, { blank: 'Destination account' });
+  const opts = sel => options(S.all('Accounts').filter(a => !a.archived || a.id === sel).map(a => [a.id, `${(a.icon || '').startsWith('i:') ? '' : (a.icon || ACC_EMOJI[a.type] || '🏦')} ${a.name}`]), sel, { blank: 'Destination account' });
   sheet(existing ? 'Edit transfer' : 'Record transfer', `<p class="page-sub" style="margin-top:-.25rem">Move money between your accounts</p>
     <form class="form" id="trf"><label>From<select name="account_id">${opts(t.account_id)}</select></label>
     <div class="center muted" style="margin:-.25rem 0;font-size:1.1rem">↓</div>

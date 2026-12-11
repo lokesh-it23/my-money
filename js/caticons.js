@@ -21,3 +21,6 @@ export function catBadge(name, type, size = 'md') {
   const [ic, col] = type === 'Transfer' && !CAT_STYLE[name] ? FALLBACK.Transfer : catStyle(name, type);
   return `<span class="cat-badge ${size}" style="background:${col}">${lucide(ic, 'icon-svg')}</span>`;
 }
+
+/** An account's icon: an emoji, or "i:<lucide-name>" from the icon library. */
+export const accGlyph = (a, fallback = '🏦') => { const i = a?.icon || ''; return i.startsWith('i:') ? lucide(i.slice(2), 'icon-svg i16') : i || fallback; };
