@@ -219,7 +219,7 @@ function planTrades(trades) {
   for (const t of trades) { const k = t.isin || normName(t.name); if (!groups.has(k)) groups.set(k, { name: t.name, isin: t.isin, seg: t.seg, trades: [] }); groups.get(k).trades.push(t); }
   return [...groups.values()].map(g => {
     g.trades.sort((x, y) => x.date.localeCompare(y.date));
-    const a = findExisting({ name: g.name, isin: g.isin, category: guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg))[0] }, live);
+    const a = ui.update ? findExisting({ name: g.name, isin: g.isin, category: guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg))[0] }, live) : null;
     const have = a ? S.all('Trades').filter(t => t.asset_id === a.id) : [];
     const key = t => `${t.date}|${t.kind}|${Math.round(Number(t.units) * 1e4)}|${Math.round(Number(t.price) * 100)}`;
     const seen = new Set(have.filter(t => t.note !== 'Opening position').map(key));
@@ -292,8 +292,10 @@ export async function render(root) {
   const P = ui.preview;
   let body;
   if (ui.tab === 'assets') {
-    if (ui.aMode === 'trades') body = `<div class="inote plain"><b>Trade history:</b> every buy and sell from your broker's tradebook becomes a trade on the holding, with its own date and price — so returns, XIRR and history are exact. Holdings you already have are matched by ISIN or name; a single “opening position” from an earlier holdings import is replaced.</div>
+    if (ui.aMode === 'trades') body = `${ui.update ? '<div class="inote"><b>Update by Name mode:</b> trades go into the holding you already have with the same name or ISIN (GOLDBEES, “Parag Parikh Flexi Cap…”), and that holding is rebuilt from them. Trades already in Finora are skipped. Names you don\'t have yet become new holdings.</div>'
+        : '<div class="inote plain"><b>Append mode:</b> every name in the file becomes a new holding with its trades, even if you already have one with the same name.</div>'}
       <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Holdings'], ['trades', 'Trade history'], ['standard', 'Standard']], ui.aMode, 'am')}</div>
+      <div style="margin-bottom:1rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber')}</div>
       <section class="icard"><b>Upload tradebook</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 5,000 trades')}</div>
         <p class="xs muted" style="margin:0 0 .875rem">We read the date, buy/sell, quantity and price (or NAV) columns, so any broker's trade or transaction report works.</p>
         <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', TRADEBOOKS, ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}</div>
@@ -443,7 +445,7 @@ function previewHtml(P) {
       <p class="small muted" style="margin:.25rem 0 .75rem">${P.n} trades in ${P.rows.length} holding${P.rows.length === 1 ? '' : 's'}. Untick any you don't want.</p>
       <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Holding</span><span>Trades</span></div>
       ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''} ${r.fresh.length ? '' : 'disabled'}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.asset ? S.get('Assets', r.asset)?.name || r.name : r.name)}</span>
-        <span class="xs muted">${new Date(r.from).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} – ${new Date(r.to).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} · ${r.asset ? '<b style="color:var(--amber)">adds to your holding</b>' : 'new holding'}${r.skipped ? ` · ${r.skipped} already in Finora` : ''}</span></span>
+        <span class="xs muted">${new Date(r.from).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} – ${new Date(r.to).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} · ${r.asset ? '<b style="color:var(--amber)">updates your holding</b>' : 'new holding'}${r.skipped ? ` · ${r.skipped} already in Finora` : ''}</span></span>
         <span class="small" style="text-align:right"><b>${r.fresh.length}</b><span class="xs muted" style="display:block">${r.fresh.filter(t => t.kind === 'buy').length} buy · ${r.fresh.filter(t => t.kind === 'sell').length} sell</span></span></label>`).join('')}</div>
       <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${nT ? '' : 'disabled'}>Import ${nT} trade${nT === 1 ? '' : 's'}</button></div></section>`;
   }
