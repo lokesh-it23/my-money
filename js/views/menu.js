@@ -15,7 +15,7 @@ export function pushNow() {
   PUSH.deliver(now, up);
 }
 
-const ITEMS = [['shield', 'Essentials', '#/more/essentials'], ['target', 'Goals', '#/more/goals'], ['flag', 'Goal Planner', '#/more/planner'], ['trend', 'Wealth insights', '#/wealth?tab=insights'],
+const ITEMS = [['shield', 'Essentials', '#/more/essentials'], ['target', 'Goals', '#/more/goals'], ['trend', 'Wealth insights', '#/wealth?tab=insights'],
   ['pie', 'Money insights', '#/money/insights'], ['sliders', 'Money settings', '#/money/settings'], ['calculator', 'Calculators', '#/more/calculators'],
   ['repeat', 'Recurring', '#/money/recurring'], ['up', 'Import', '#/more/import'], ['help', 'Help', '#/more/help'], ['settings', 'Settings', '#/more/settings']];
 

@@ -1038,3 +1038,9 @@ select.mini-in { width: auto; }
 .pf-items-m { margin-top: .375rem; padding-left: 1rem; } .pf-items-m [data-asset] { padding: .3rem 0; border-bottom: 1px dashed var(--line); gap: 1rem; cursor: pointer; }
 .dash-pf .bar span { background: var(--brand); }
 .dash-grid .chart { max-height: 210px; width: 100%; display: block; }
+.goal-manage { gap: 1rem; }
+.goal-emo-btn { width: 3rem; height: 2.75rem; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 1.375rem; cursor: pointer; }
+.goal-cards { display: grid; grid-template-columns: 1fr; gap: .75rem; }
+.goal-cards .goal-card { margin: 0; }
+@media (min-width: 900px) { .goal-cards { grid-template-columns: 1fr 1fr; } }
+.plan-strip .val { font-size: 1.0625rem; font-weight: 600; margin: .25rem 0 0; }

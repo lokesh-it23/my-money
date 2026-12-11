@@ -2,6 +2,7 @@ import * as P from '../prefs.js';
 import { nav } from '../nav.js';
 import * as S from '../store.js';
 import * as D from './dash.js';
+import * as PL from './planner.js';
 import * as C from '../calc.js';
 import { inr, pct, esc, niceDate, sparkline, bar, toast, monthLabel } from '../ui.js';
 import { icon } from '../icons.js';
@@ -205,12 +206,13 @@ export function render(root) {
     </div></section>`,
     goals: () => `  <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals</span><span class="count">${goals.length}`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
     <div class="sec-body" style="padding:0">
+      ${goals.length && PL.summaryStrip() ? `<div style="padding:1rem 1rem .25rem">${PL.summaryStrip()}</div>` : ''}
       ${goals.length ? goals.slice(0, 4).map(g => { const st = C.goalStatus(g); const yr = g.target_date ? new Date(g.target_date).getFullYear() : '';
         return `<div class="goal-row" data-goal="${g.id}"><div class="row between gap"><span class="row gap" style="min-width:0"><span class="truncate" style="font-weight:500">${esc(g.name)}</span><span class="badge-st ${st.status === 'Off track' ? 'off' : 'on'}">${esc(st.status)}</span></span>
           <span class="small text3" style="white-space:nowrap">${inr(Number(g.target_amount))}${yr ? ' by ' + yr : ''}</span></div>
           <div class="bar"><span style="width:${Math.max(0, Math.min(1, st.pct)) * 100}%;background:${st.status === 'Off track' ? '#b45309' : 'var(--pos)'}" data-tip="${esc(g.name)}: ${inr(st.current)} of ${inr(st.target)}"></span></div>
-          <div class="row between xs text3"><span>${pct(Math.max(0, Math.min(1, st.pct)))} complete</span><span>${st.needed > 0 ? `invest ${inr(st.needed)} /mo` : 'on course'}</span></div></div>`; }).join('')
-        + '<div class="goal-manage"><a class="arrow-link" href="#/more/goals">Manage →</a></div>'
+          <div class="row between xs text3"><span>${pct(Math.max(0, Math.min(1, st.pct)))} complete</span><span>${(() => { const sip = PL.planCalc(g).sip; return sip > 0 ? `SIP ${inr(sip)}/mo needed` : 'on course'; })()}</span></div></div>`; }).join('')
+        + '<div class="goal-manage"><a class="arrow-link" href="#/more/goals?view=planner">Planner →</a><a class="arrow-link" href="#/more/goals">Manage →</a></div>'
         : '<p class="muted small" style="padding:1rem">No goals yet. <a href="#/more/goals">Create one →</a></p>'}
     </div></section>`
   };

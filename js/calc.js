@@ -215,6 +215,14 @@ export function prepayment(outstanding, ratePct, emi, extra) {
 }
 
 // ── Goals ───────────────────────────────────────────────────────────
+/** Calendar months from today to a date (10 years from today is exactly 120). */
+export function monthsLeft(date) {
+  if (!date) return 0;
+  const a = new Date(today() + 'T00:00:00Z'), b = new Date(String(date).slice(0, 10) + 'T00:00:00Z');
+  let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth(), d = b.getUTCDate() - a.getUTCDate();
+  if (d < 0) { m--; d += 30.44; }
+  return Math.max(0, m + d / 30.44);
+}
 export function goalStatus(g) {
   const w = wealth();
   let current;
@@ -223,7 +231,7 @@ export function goalStatus(g) {
   else if (g.track_by === 'Linked') { const ids = String(g.linked_ids || '').split(',').filter(Boolean);
     current = ids.reduce((s, id) => { const a = S.get('Assets', id); if (a) return s + assetValue(a); const ac = S.get('Accounts', id); return s + (ac ? Math.max(0, accountBalance(ac)) : 0); }, 0); }
   else current = allocation().by[g.track_by] || w.byClass[g.track_by] || 0;
-  const months = g.target_date ? Math.max(0, (new Date(g.target_date) - new Date(today())) / (30.44 * 864e5)) : 0;
+  const months = monthsLeft(g.target_date);
   const target = (Number(g.target_amount) || 0) * Math.pow(1 + (Number(g.inflation) || 0) / 100, months / 12);
   const r = (Number(g.expected_return) || 0) / 1200;
   const grow = (pv, pmt, n) => r ? pv * Math.pow(1 + r, n) + pmt * (Math.pow(1 + r, n) - 1) / r : pv + pmt * n;

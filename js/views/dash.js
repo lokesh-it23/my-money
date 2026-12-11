@@ -1,11 +1,10 @@
 // Dashboard layout: which cards the Overview shows and in what order. Saved in your sheet's Settings tab (`dash_layout`),
-// so it follows you to every device. The extra cards (charts, portfolios, goal planner, bills…) live here.
+// so it follows you to every device. The extra cards (charts, portfolios, bills…) live here.
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as PF from '../portfolios.js';
 import { inr, pct, esc, barChart, lineChart, donut, CLASS_COLORS, niceDate } from '../ui.js';
 import { icon } from '../icons.js';
-import { widget as plannerWidget } from './planner.js';
 
 /** [key, name, what it shows, on by default, top area?] */
 export const WIDGETS = [
@@ -16,8 +15,7 @@ export const WIDGETS = [
   ['fixes', 'Quick fixes', 'Small things to tidy up, like missing loan terms', true, false],
   ['wealth', 'Wealth', 'Assets vs liabilities by class', true, false],
   ['inv', 'Investments', 'Gain, invested vs value, top holdings', true, false],
-  ['goals', 'Goals', 'Progress of each goal', true, false],
-  ['planner', 'Goal planner', 'SIP needed for your planned goals vs what you invest', true, false],
+  ['goals', 'Goals', 'SIP your goals need vs what you invest, and each goal\'s progress', true, false],
   ['cashflow', 'Income vs spending', 'Bar chart of the last 6 months', true, false],
   ['alloc', 'Asset allocation', 'Donut of your holdings by class, with targets', true, false],
   ['portfolios', 'Portfolios', 'India / US / Gold (or your own groups) with P&L', false, false],
@@ -84,7 +82,7 @@ function upcoming() {
     ${due.length ? due.map(({ r, d }) => `<div class="row between small dash-due"><span class="truncate"><span class="xs muted" style="display:inline-block;width:3.75rem">${new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>${esc(r.description)}</span><b class="${r.type === 'Income' ? 'pos' : ''}">${r.type === 'Income' ? '+' : ''}${inr(r.amount)}</b></div>`).join('')
       : '<p class="muted small">Nothing due in the next 30 days. Set up salary, bills and SIPs in Recurring.</p>'}</section>`;
 }
-export const EXTRA = { planner: plannerWidget, cashflow, alloc, portfolios, nwtrend, spend, upcoming };
+export const EXTRA = { cashflow, alloc, portfolios, nwtrend, spend, upcoming };
 
 /** Settings → Dashboard: switch cards on/off and move them up or down. */
 export function settingsHtml() {

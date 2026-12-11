@@ -93,7 +93,7 @@ function shell() {
   document.getElementById('app').innerHTML = `
     <aside class="side"><a class="logo" href="#/">${LOGO}${esc(APP_NAME)}</a>
       <button class="side-add" id="side-add">${icon('plus', 'icon-svg i16')}<span class="grow" style="text-align:left">Add</span>${icon('chev', 'icon-svg i14')}</button>
-      <nav class="side-nav">${[['#/', 'overview', 'Overview'], ['#/wealth', 'wealth', 'Wealth'], ['#/accounts', 'bank', 'Accounts'], ['#/money', 'money', 'Money'], ['#/more/essentials', 'shield', 'Essentials'], ['#/more/goals', 'target', 'Goals'], ['#/more/planner', 'flag', 'Goal Planner']].map(([h, i, l]) => `<a href="${h}" data-sp>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
+      <nav class="side-nav">${[['#/', 'overview', 'Overview'], ['#/wealth', 'wealth', 'Wealth'], ['#/accounts', 'bank', 'Accounts'], ['#/money', 'money', 'Money'], ['#/more/essentials', 'shield', 'Essentials'], ['#/more/goals', 'target', 'Goals']].map(([h, i, l]) => `<a href="${h}" data-sp>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
       <p class="side-label">Tools</p>
       <nav class="side-nav tools">${[['#/more/import', 'up', 'Import'], ['#/more/calculators', 'calculator', 'Calculators'], ['#/money/recurring', 'repeat', 'Recurring'], ['#/more/help', 'help', 'Help'], ['#/more/settings', 'settings', 'Settings']].map(([h, i, l]) => `<a href="${h}" data-sp>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
       <div class="side-foot"><p class="side-label" style="margin:0 0 .375rem">Profile</p><div id="side-prof"></div></div></aside>
