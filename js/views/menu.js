@@ -6,6 +6,7 @@ import * as P from '../prefs.js';
 import { esc, sheet, toast, confirmBox, inr, niceDate, privacy, togglePrivacy } from '../ui.js';
 import { TABS } from '../schema.js';
 import * as PUSH from '../push.js';
+import * as D from './dash.js';
 /** Hand reminders to the phone: due ones now, dated ones for the background check. */
 export function pushNow() {
   if (!PUSH.enabled()) return;
@@ -166,8 +167,8 @@ export function renderSettings(root, { query, app }) {
     <section class="card"><h2>Reset data</h2><p class="hint">Permanently deletes all your accounts, assets, liabilities, snapshots, goals, transactions, recurring items and budgets. Categories and settings are kept. Export first.</p>
       <button class="btn danger ghost full" data-a="reset">Reset data</button></section>`;
   root.innerHTML = `<h1>Settings</h1><p class="muted">Account, preferences &amp; privacy</p>
-    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : tab === 'dashboard' ? '<div id="dash-tab"></div>' : body}`;
-  if (tab === 'dashboard') { const box = root.querySelector('#dash-tab'); import('./dash.js').then(D => { if (!box.isConnected) return; const draw = () => { box.innerHTML = D.settingsHtml(); }; draw(); D.settingsBind(box, draw); }); return; }
+    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : tab === 'dashboard' ? `<div id="dash-tab">${D.settingsHtml()}</div>` : body}`;
+  if (tab === 'dashboard') { const box = root.querySelector('#dash-tab'), draw = () => { const y = scrollY; box.innerHTML = D.settingsHtml(); if (scrollY !== y) scrollTo(0, y); }; draw(); D.settingsBind(box, draw); return; }
   if (tab === 'profiles') { import('./profiles.js').then(m => m.renderSettingsTab(root.querySelector('#pf-tab'), app)); return; }
   root.onclick = async e => {
     if (e.target.closest('[data-pushtest]')) { PUSH.test(); return; }

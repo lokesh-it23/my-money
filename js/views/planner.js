@@ -8,6 +8,13 @@ import { inr, pct, esc } from '../ui.js';
 import { icon } from '../icons.js';
 
 const num = v => Number(v) || 0;
+/** A fitting icon from the goal's name (car → 🚗, house → 🏠 …) for goals still on the default 🎯. */
+const ICONS = [[/car|bike|vehicle|scooter/i, '🚗'], [/house|home|flat|apartment|property|plot/i, '🏠'], [/educat|college|school|study|mba|degree|tuition/i, '🎓'],
+  [/marri|wedding/i, '💍'], [/retire|pension/i, '🏖️'], [/trip|travel|vacation|holiday|tour/i, '✈️'], [/emergency|safety|rainy/i, '🛡️'], [/laptop|computer|pc\b|macbook/i, '💻'],
+  [/phone|iphone|mobile/i, '📱'], [/baby|child|kid|son|daughter/i, '👶'], [/parent|mom|dad|mother|father|60/i, '🎉'], [/health|medical|surgery|hospital/i, '🏥'], [/gold|jewel/i, '🪙'],
+  [/business|startup|shop/i, '💼'], [/debt|loan/i, '💳'], [/gift|festival|diwali/i, '🎁'], [/pet|dog|cat/i, '🐶'], [/camera|guitar|music/i, '🎸']];
+export const guessIcon = name => ICONS.find(([re]) => re.test(name || ''))?.[1] || '🎯';
+export const goalIcon = g => g.icon && g.icon !== '🎯' ? g.icon : guessIcon(g.name);
 export const lucky = () => num(S.setting('plan_lucky')) || 16;
 export const roundTo = () => Math.max(1, num(S.setting('plan_round')) || 1000);
 export const usesInflation = g => num(g.inflation) > 0;
@@ -57,12 +64,12 @@ export function plannerHtml() {
   const s = summary(), L = lucky(), cov = s.sip ? Math.min(1, s.investing / s.sip) : 1;
   if (!s.rows.length) return '';
   const card = ({ g, c }) => `<div class="plan-card" data-goal="${g.id}">
-      <div class="row gap"><span class="goal-emo">${esc(g.icon || '🎯')}</span><div class="grow" style="min-width:0"><b class="truncate" style="display:block">${esc(g.name)}</b><span class="xs muted">${fmtY(c.years)} · ${num(g.expected_return)}% return · ${num(g.inflation)}% inflation</span></div>${icon('chevr', 'icon-svg i14 muted')}</div>
+      <div class="row gap"><span class="goal-emo">${esc(goalIcon(g))}</span><div class="grow" style="min-width:0"><b class="truncate" style="display:block">${esc(g.name)}</b><span class="xs muted">${fmtY(c.years)} · ${num(g.expected_return)}% return · ${num(g.inflation)}% inflation</span></div>${icon('chevr', 'icon-svg i14 muted')}</div>
       <div class="plan-grid"><div><span class="label">Today</span><p>${inr(c.today)}</p></div><div><span class="label">Needed then</span><p>${inr(c.fv)}</p></div><div><span class="label">SIP needed</span><p class="brand"><b>${inr(c.sip)}</b>/mo</p></div>
         <div><span class="label">At 12%</span><p>${inr(c.at12)}</p></div><div><span class="label">At 14%</span><p>${inr(c.at14)}</p></div><div><span class="label">At ${L}%</span><p>${inr(c.atLucky)}</p></div></div>
       <p class="xs plan-gapline">${c.have ? `${inr(c.have)} saved · ` : ''}${c.now ? `you invest ${inr(c.now)}/mo · ${gapHtml(c.gap)}${c.gap > 0.5 ? ' a month' : ''}` : c.sip ? '<span class="muted">Add the SIP you run for it to see the gap</span>' : gapHtml(0)}</p>
     </div>`;
-  const tr = ({ g, c }) => `<tr data-goal="${g.id}"><td><span class="row gap" style="gap:.5rem"><span>${esc(g.icon || '🎯')}</span><b class="truncate">${esc(g.name)}</b></span></td><td>${fmtY(c.years)}</td><td>${num(g.expected_return)}%</td><td>${inr(c.today)}</td><td>${num(g.inflation)}%</td>
+  const tr = ({ g, c }) => `<tr data-goal="${g.id}"><td><span class="row gap" style="gap:.5rem"><span>${esc(goalIcon(g))}</span><b class="truncate">${esc(g.name)}</b></span></td><td>${fmtY(c.years)}</td><td>${num(g.expected_return)}%</td><td>${inr(c.today)}</td><td>${num(g.inflation)}%</td>
       <td>${inr(c.fv)}</td><td>${c.have ? inr(c.have) : '<span class="muted">—</span>'}</td><td class="brand"><b>${inr(c.sip)}</b></td><td>${inr(c.at12)}</td><td>${inr(c.at14)}</td><td>${inr(c.atLucky)}</td><td>${c.now ? gapHtml(c.gap) : c.sip ? '<span class="muted" data-tip="Add the SIP you run for this goal to see its gap">no SIP set</span>' : gapHtml(0)}</td></tr>`;
   return `<section class="card plan-sum">
       <div class="plan-kpis"><div><span class="label">Needed then (all goals)</span><p class="val">${inr(s.fv)}</p></div><div><span class="label">SIP needed</span><p class="val brand">${inr(s.sip)}<small>/mo</small></p></div>

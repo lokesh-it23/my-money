@@ -43,29 +43,47 @@ export async function searchMF(q) {
   await Promise.all(out.flatMap(g => g.variants.slice(0, 4)).map(async v => { try { const q = await quoteMF(v.code); v.nav = q.price; v.date = q.date; } catch {} }));
   return out;
 }
-/** Stocks & ETFs: NSE list and US list (stocks + ~6,000 ETFs) shipped with the app. Words can be in any order
+/** Stocks & ETFs: NSE, US (stocks + ~6,000 ETFs) and ~13,500 companies on 40 other exchanges, shipped with the app. Words can be in any order
  *  ("invesco nasdaq 100", "nasdaq invesco"), symbols match exactly (QQQ, QQQM), and a Google Finance code
- *  (LON:VUSA, TSE:7203, HKG:0700…) is offered as-is for any exchange in the world. */
-const EX_CUR = { NSE: ['INR', 'India'], BOM: ['INR', 'India'], NASDAQ: ['USD', 'USA'], NYSE: ['USD', 'USA'], NYSEARCA: ['USD', 'USA'], NYSEAMERICAN: ['USD', 'USA'], BATS: ['USD', 'USA'],
-  LON: ['GBP', 'UK'], ETR: ['EUR', 'Germany'], FRA: ['EUR', 'Germany'], EPA: ['EUR', 'France'], AMS: ['EUR', 'Netherlands'], BIT: ['EUR', 'Italy'], BME: ['EUR', 'Spain'], SWX: ['CHF', 'Switzerland'],
-  TSE: ['JPY', 'Japan'], HKG: ['HKD', 'Hong Kong'], SHA: ['CNY', 'China'], SHE: ['CNY', 'China'], TPE: ['TWD', 'Taiwan'], KRX: ['KRW', 'South Korea'], SGX: ['SGD', 'Singapore'],
-  ASX: ['AUD', 'Australia'], TSX: ['CAD', 'Canada'], TSXV: ['CAD', 'Canada'], JSE: ['ZAR', 'South Africa'], TADAWUL: ['SAR', 'Saudi Arabia'], CURRENCY: ['', ''], INDEXNSE: ['INR', 'India'] };
+ *  (LON:VUSA, TYO:7203, KRX:005930 or 005930:KRX…) is offered as-is for any exchange in the world. */
+const EX_CUR = { NSE: ['INR', 'India'], BOM: ['INR', 'India'], NASDAQ: ['USD', 'USA'], NYSE: ['USD', 'USA'], NYSEARCA: ['USD', 'USA'], NYSEAMERICAN: ['USD', 'USA'], BATS: ['USD', 'USA'], OTCMKTS: ['USD', 'USA'],
+  LON: ['GBP', 'UK'], ETR: ['EUR', 'Germany'], FRA: ['EUR', 'Germany'], EPA: ['EUR', 'France'], AMS: ['EUR', 'Netherlands'], EBR: ['EUR', 'Belgium'], BIT: ['EUR', 'Italy'], BME: ['EUR', 'Spain'],
+  SWX: ['CHF', 'Switzerland'], STO: ['SEK', 'Sweden'], CPH: ['DKK', 'Denmark'], HEL: ['EUR', 'Finland'], OSL: ['NOK', 'Norway'], ELI: ['EUR', 'Portugal'], ISE: ['EUR', 'Ireland'], VIE: ['EUR', 'Austria'], WSE: ['PLN', 'Poland'],
+  TYO: ['JPY', 'Japan'], HKG: ['HKD', 'Hong Kong'], SHA: ['CNY', 'China'], SHE: ['CNY', 'China'], TPE: ['TWD', 'Taiwan'], KRX: ['KRW', 'South Korea'], KOSDAQ: ['KRW', 'South Korea'],
+  SGX: ['SGD', 'Singapore'], KLSE: ['MYR', 'Malaysia'], BKK: ['THB', 'Thailand'], IDX: ['IDR', 'Indonesia'], ASX: ['AUD', 'Australia'], NZE: ['NZD', 'New Zealand'],
+  TSE: ['CAD', 'Canada'], CVE: ['CAD', 'Canada'], BVMF: ['BRL', 'Brazil'], BMV: ['MXN', 'Mexico'], JSE: ['ZAR', 'South Africa'], TADAWUL: ['SAR', 'Saudi Arabia'], TLV: ['ILS', 'Israel'],
+  IST: ['TRY', 'Turkey'], QSE: ['QAR', 'Qatar'], DFM: ['AED', 'UAE'], ADX: ['AED', 'UAE'], MUTF: ['USD', 'USA'], MUTF_IN: ['INR', 'India'], INDEXNSE: ['INR', 'India'], CURRENCY: ['', ''] };
+/** "005930:KRX", "KRX:005930", or a pasted google.com/finance/quote/… link → "KRX:005930" (null if it isn't a code). */
+export function normaliseCode(raw) {
+  let t = String(raw || '').trim(); const u = t.match(/google\.[a-z.]+\/finance\/quote\/([^?#\s]+)/i); if (u) t = decodeURIComponent(u[1]);
+  const m = t.match(/^([A-Za-z0-9_.\-&]+):([A-Za-z0-9_.\-&]+)$/); if (!m) return null;
+  const [x, y] = [m[1].toUpperCase(), m[2].toUpperCase()];
+  if (EX_CUR[x]) return `${x}:${y}`;
+  if (EX_CUR[y]) return `${y}:${x}`;                       // Google's own web address writes SYMBOL:EXCHANGE
+  return /^[A-Z_]{2,9}$/.test(x) ? `${x}:${y}` : null;
+}
 export const exchangeInfo = code => EX_CUR[String(code).split(':')[0].toUpperCase()] || ['', 'Other'];
 export async function searchStocks(q) {
   const raw = q.trim(); q = raw.toLowerCase(); if (q.length < 2) return [];
   const out = [];
-  const m = raw.match(/^([A-Za-z]+):([A-Za-z0-9.\-&]+)$/);           // a Google Finance code typed directly
-  if (m) { const ex = m[1].toUpperCase(), sym = m[2].toUpperCase(), [cur, geo] = exchangeInfo(ex);
-    out.push({ sym, name: 'Google Finance code', ex, code: `${ex}:${sym}`, cur: cur || 'USD', geo: geo || 'Other', direct: true, sc: -1 }); }
-  const [nse, us] = await Promise.all([loadList('nse'), loadList('us')]);
+  const code = normaliseCode(raw);                                // a Google Finance code typed or pasted
+  if (code) { const [ex, sym] = code.split(':'), [cur, geo] = exchangeInfo(ex);
+    out.push({ sym, name: 'Google Finance code', ex, code, cur: cur || 'USD', geo: geo || 'Other', direct: true, sc: -1 }); }
+  const [nse, us, gl] = await Promise.all([loadList('nse'), loadList('us'), loadList('global').catch(() => [])]);
   const words = q.replace(/[^a-z0-9& ]+/g, ' ').split(/\s+/).filter(Boolean);
+  const initials = n => n.replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w && !/^(the|of|and|inc|ltd|limited|corp|corporation|plc|sa|ag|nv|se|group|holdings?)$/.test(w)).map(w => w[0]).join('');
   const score = (sym, name) => { const s = sym.toLowerCase(), n = name.toLowerCase();
     if (s === q) return 0; if (s.startsWith(q)) return 1; if (n.startsWith(q)) return 2; if (n.includes(' ' + q) || n.includes(q)) return 3;
     if (words.length > 1 && words.every(w => n.includes(w) || s === w)) return 3.5;            // all words, any order
+    if (q.length >= 3 && /^[a-z]+$/.test(q) && initials(n).startsWith(q)) return 3.8;         // TSMC, LVMH, BYD…
     return s.includes(q) ? 4 : 9; };
-  const a = nse.map(([s, n, k]) => ({ sym: s, name: n, ex: 'NSE', etf: k === 'F', code: `NSE:${s}`, cur: 'INR', geo: 'India', sc: score(s, n) }));
-  const b = us.map(([s, n, ex, cap, k]) => ({ sym: s, name: n, ex, etf: k === 'F', code: `${ex}:${s}`, cur: 'USD', geo: 'USA', sc: score(s, n) - (cap > 10000 ? 0.5 : 0) - (cap > 500000 ? 0.3 : 0) }));
-  out.push(...[...a, ...b].filter(x => x.sc < 9).sort((x, y) => x.sc - y.sc || x.name.length - y.name.length).slice(0, 12));
+  // Only real matches count (raw score < 9); bigger companies then rank a little higher.
+  const a = nse.map(([s, n, k]) => { const r = score(s, n); return r < 9 && { sym: s, name: n, ex: 'NSE', etf: k === 'F', code: `NSE:${s}`, cur: 'INR', geo: 'India', sc: r }; }).filter(Boolean);
+  const b = us.map(([s, n, ex, cap, k]) => { const r = score(s, n); return r < 9 && { sym: s, name: n, ex, etf: k === 'F', code: `${ex}:${s}`, cur: 'USD', geo: 'USA', sc: r - (cap > 10000 ? 0.5 : 0) - (cap > 500000 ? 0.3 : 0) }; }).filter(Boolean);
+  // Korea, Taiwan, China, Hong Kong, Japan, Europe, Canada, Australia… (about 13,500 companies, biggest first)
+  const g = gl.map(([s, n, ex, rk]) => { const r = score(s, n); if (r >= 9) return null; const [cur, geo] = exchangeInfo(ex); return { sym: s, name: n, ex, code: `${ex}:${s}`, cur, geo, sc: r - rk * 0.15 }; }).filter(Boolean);
+  const seen = new Set(out.map(x => x.code));
+  out.push(...[...a, ...b, ...g].filter(x => !seen.has(x.code)).sort((x, y) => x.sc - y.sc || x.name.length - y.name.length).slice(0, 15));
   return out;
 }
 /** Look a Google Finance code up through your sheet: { price, currency, name } or null. */
@@ -177,7 +195,7 @@ let running = null;
 /** Exchange rates refresh on their own, much more often than prices (every ~10 minutes while the app is open):
  *  live market rates first, Google Finance (CURRENCY:XXXINR via your sheet) for anything missing, and open.er-api's
  *  daily reference rates last. Rates you typed yourself stay. */
-const FX_KEEP = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'THB', 'MYR', 'IDR', 'BHD', 'OMR'];
+const FX_KEEP = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'THB', 'MYR', 'IDR', 'BHD', 'OMR', 'DKK', 'NOK', 'PLN', 'BRL', 'MXN', 'ILS', 'TRY'];
 let fxRunning = null;
 export function refreshFx({ force = false } = {}) {
   if (fxRunning) return fxRunning;

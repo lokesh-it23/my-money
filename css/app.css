@@ -1044,3 +1044,7 @@ select.mini-in { width: auto; }
 .goal-cards .goal-card { margin: 0; }
 @media (min-width: 900px) { .goal-cards { grid-template-columns: 1fr 1fr; } }
 .plan-strip .val { font-size: 1.0625rem; font-weight: 600; margin: .25rem 0 0; }
+.emo-strip { display: flex; gap: .375rem; overflow-x: auto; padding: .375rem .125rem .5rem; scrollbar-width: thin; }
+.emo-strip button { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 1.25rem; cursor: pointer; }
+.emo-strip button.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, var(--card)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 30%, transparent); }
+@media (min-width: 700px) { .emo-strip { flex-wrap: wrap; overflow: visible; } }

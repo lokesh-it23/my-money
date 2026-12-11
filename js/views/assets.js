@@ -9,7 +9,7 @@ import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 import * as PX from '../prices.js';
 
-export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'SAR', 'KWD', 'QAR'];
+export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'SAR', 'KWD', 'QAR', 'DKK', 'NOK', 'PLN', 'MYR', 'THB', 'IDR', 'BRL', 'MXN', 'ILS', 'TRY', 'BHD', 'OMR'];
 const RATE_TYPES = new Set(['Bank FD', 'Corporate FD', 'Recurring Deposit', 'Loan Given', 'Bond / Debenture']);
 const accOpts = sel => options(C.activeAccounts().map(a => [a.id, a.name]), sel, { blank: "Don't deduct from an account" });
 
@@ -804,8 +804,8 @@ function liveLink(el, f, typeSel, a) {
           const list = await PX.searchStocks(term);
           const custom = '';
           draw(list.map(s => s.direct ? `<button type="button" class="res direct" data-code="${esc(s.code)}" data-name="${esc(s.code)}" data-cur="${s.cur}" data-geo="${s.geo}" data-direct="1"><b>Use ${esc(s.code)}</b><span class="xs muted" style="display:block">Google Finance code · ${esc(s.ex)}${s.geo && s.geo !== 'Other' ? ' · ' + esc(s.geo) : ''} — we'll check it with Google</span></button>`
-            : `<button type="button" class="res" data-code="${esc(s.code)}" data-name="${esc(s.name)}" data-cur="${s.cur}" data-geo="${s.geo}"><b>${esc(s.name)}</b><span class="xs muted" style="display:block">${esc(s.sym)} · ${esc(s.ex)}${s.etf ? ' · ETF' : ''}</span></button>`).join('') + custom
-            || '<p class="hint" style="padding:.5rem .75rem">No match. Type the Google Finance code instead — exchange:symbol, e.g. NASDAQ:QQQM, LON:VUSA, TSE:7203, HKG:0700, NSE:GOLDBEES.</p>');
+            : `<button type="button" class="res" data-code="${esc(s.code)}" data-name="${esc(s.name)}" data-cur="${s.cur}" data-geo="${s.geo}"><b>${esc(s.name)}</b><span class="xs muted" style="display:block">${esc(s.sym)} · ${esc(s.ex)}${s.geo && s.geo !== 'India' && s.geo !== 'USA' ? ' · ' + esc(s.geo) : ''}${s.etf ? ' · ETF' : ''}${s.cur && s.cur !== 'INR' && s.cur !== 'USD' ? ' · ' + esc(s.cur) : ''}</span></button>`).join('') + custom
+            || '<p class="hint" style="padding:.5rem .75rem">No match. Type the Google Finance code instead — exchange:symbol, e.g. NASDAQ:QQQM, LON:VUSA, TYO:7203, KRX:005930, HKG:0700, NSE:GOLDBEES (005930:KRX from a Google Finance link works too).</p>');
         }
       } catch (e) { draw(`<p class="hint neg" style="padding:.5rem .75rem">Search failed (${esc(e.message)}). Check your internet connection.</p>`); }
     }, 300);

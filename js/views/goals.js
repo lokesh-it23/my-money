@@ -40,10 +40,10 @@ export function openGoalForm(existing = null, preset = {}) {
   const linked = new Set(String(g.linked_ids || '').split(',').filter(Boolean));
   sheet(existing ? 'Edit goal' : 'New goal', `<form id="gf" class="form">
     ${existing ? '' : `<div class="plan-tpl">${TEMPLATES.map(([e, n, v, y]) => `<button type="button" data-tpl="${esc(n)}" data-v="${v}" data-y="${y}" data-e="${e}">${e} ${esc(n)}</button>`).join('')}</div>`}
-    <div class="row gap" style="align-items:flex-end"><button type="button" class="goal-emo-btn" data-emopick aria-label="Change icon">${esc(g.icon || '🎯')}</button>
+    <div class="row gap" style="align-items:flex-end"><button type="button" class="goal-emo-btn" data-emopick aria-label="Change icon" title="Change icon">${esc(PL.goalIcon(g))}</button>
       <label class="grow" style="margin-bottom:0">Goal name *<input name="name" value="${esc(g.name)}" required placeholder="e.g. Car down payment"></label></div>
-    <div class="emoji-grid" id="gf-emo" hidden>${EMOJIS.map(e => `<button type="button" data-emo="${e}" class="${(g.icon || '🎯') === e ? 'on' : ''}">${e}</button>`).join('')}</div>
-    <input type="hidden" name="icon" value="${esc(g.icon || '🎯')}">
+    <p class="xs muted" style="margin:.375rem 0 0">Tap an icon to use it</p><div class="emo-strip" id="gf-emo">${EMOJIS.map(e => `<button type="button" data-emo="${e}" class="${PL.goalIcon(g) === e ? 'on' : ''}">${e}</button>`).join('')}</div>
+    <input type="hidden" name="icon" value="${esc(PL.goalIcon(g))}">
     <p class="flabel">Set the target by</p>
     <div class="seg full"><button type="button" data-mode="today" class="${mode === 'today' ? 'on' : ''}">Today's cost + inflation</button><button type="button" data-mode="exact" class="${mode === 'exact' ? 'on' : ''}">An exact amount</button></div>
     <div class="grid2"><label><span id="gf-amt-l">${mode === 'today' ? "Today's cost" : 'Target amount'} *</span><input name="target_amount" type="number" step="any" min="0" value="${esc(g.target_amount)}" required placeholder="1000000"></label>
@@ -61,6 +61,9 @@ export function openGoalForm(existing = null, preset = {}) {
     <div class="row gap" style="margin-top:.75rem">${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : ''}<button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${existing ? 'Save goal' : 'Create goal'}</button></div></form>`,
   { onMount(el, close) {
     const f = el.querySelector('#gf');
+    let iconPicked = !!(existing && existing.icon && existing.icon !== '🎯');
+    const setIcon = em => { f.icon.value = em; el.querySelector('[data-emopick]').textContent = em; el.querySelectorAll('[data-emo]').forEach(b => b.classList.toggle('on', b.dataset.emo === em)); };
+    f.name.addEventListener('input', () => { if (!iconPicked) setIcon(PL.guessIcon(f.name.value)); });
     const read = () => { const d = formData(f);
       d.linked_ids = Object.keys(d).filter(k => k.startsWith('ln_') && d[k]).map(k => k.slice(3)).join(',');
       Object.keys(d).filter(k => k.startsWith('ln_')).forEach(k => delete d[k]);
@@ -84,10 +87,10 @@ export function openGoalForm(existing = null, preset = {}) {
       prev(); });
     f.addEventListener('change', prev);
     el.addEventListener('click', e => {
-      if (e.target.closest('[data-emopick]')) { const gr = el.querySelector('#gf-emo'); gr.hidden = !gr.hidden; return; }
-      const em = e.target.closest('[data-emo]')?.dataset.emo; if (em) { f.icon.value = em; el.querySelector('[data-emopick]').textContent = em; el.querySelectorAll('[data-emo]').forEach(b => b.classList.toggle('on', b.dataset.emo === em)); el.querySelector('#gf-emo').hidden = true; }
+      if (e.target.closest('[data-emopick]')) { el.querySelector('#gf-emo').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+      const em = e.target.closest('[data-emo]')?.dataset.emo; if (em) { iconPicked = true; setIcon(em); }
       const md = e.target.closest('[data-mode]')?.dataset.mode; if (md) { mode = md; el.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === md)); if (md === 'today' && !f.inflation.value) f.inflation.value = 8; sync(); }
-      const tp = e.target.closest('[data-tpl]'); if (tp) { f.name.value = tp.dataset.tpl; f.icon.value = tp.dataset.e; el.querySelector('[data-emopick]').textContent = tp.dataset.e;
+      const tp = e.target.closest('[data-tpl]'); if (tp) { f.name.value = tp.dataset.tpl; if (!iconPicked) setIcon(tp.dataset.e);
         if (!f.target_amount.value) f.target_amount.value = tp.dataset.v; if (!f.years.value) { f.years.value = tp.dataset.y; f.target_date.value = PL.dateIn(tp.dataset.y); } prev(); f.target_amount.focus(); }
     });
     f.onsubmit = e => {
@@ -114,7 +117,7 @@ export function goalCard(g) {
   const p = goalProgress(g), yr = g.target_date ? new Date(g.target_date).getFullYear() : '—';
   const sp = Math.max(0, Math.min(1, p.savePct));
   return `<div class="goal-card" data-goal="${g.id}">
-    <div class="row gap"><span class="goal-emo">${esc(g.icon || '🎯')}</span><div class="grow" style="min-width:0"><b class="truncate" style="display:block">${esc(g.name)}</b><span class="xs muted">by ${yr} · ${esc(trackLabel(g.track_by))}</span></div>
+    <div class="row gap"><span class="goal-emo">${esc(PL.goalIcon(g))}</span><div class="grow" style="min-width:0"><b class="truncate" style="display:block">${esc(g.name)}</b><span class="xs muted">by ${yr} · ${esc(trackLabel(g.track_by))}</span></div>
       <span class="badge-st ${p.status === 'Off track' ? 'off' : 'on'}">${esc(p.status)}</span></div>
     <div class="row between xs" style="margin-top:.75rem"><span class="muted">Savings</span><span><b>${pct(Math.max(0, p.savePct))}</b> <span class="muted">${inr(p.current)} of ${inr(p.target)}</span></span></div>
     ${p.target > p.current ? `<div class="xs muted" style="text-align:right;margin-top:-.125rem">${inr(p.target - p.current)} still to invest</div>` : ''}

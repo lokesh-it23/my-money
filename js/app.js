@@ -141,12 +141,21 @@ async function startDemo() {
   S.useBackend(demo); await demo.connect(); shell(); await S.refresh(); wealth.autoSnapshot(); render(); PX.refreshAll().catch(() => {});
 }
 
+// Google tokens last an hour. When one has run out, hop to Google and straight back (no screen, no tap) to get a
+// new one — at most once every 10 minutes, so a refused attempt can never loop. Unsaved changes stay on the device.
+function autoReconnect() {
+  if (!google.currentUser() || !navigator.onLine || document.querySelector('.sheet-wrap')) return false;
+  if (Date.now() - (Number(localStorage.getItem('mm_silent_at')) || 0) < 10 * 60e3) return false;
+  localStorage.setItem('mm_silent_at', String(Date.now())); sessionStorage.setItem('mm_auto_silent', '1');
+  google.signIn(false, { silent: true }); return true;
+}
 async function startGoogle(justSignedIn = false) {
   S.useBackend(google);
   shell(); render();                                    // cached data shows at once, like a native app
-  if (!google.hasValidToken()) {                        // token expired: don't open Google by itself, just offer Sync
+  if (!google.hasValidToken()) {                        // token expired: reconnect quietly, else offer Sync
     S.status.state = 'auth'; renderStatus();
     if (!google.currentUser()) return loginScreen();
+    autoReconnect();
     return;
   }
   try {
@@ -179,7 +188,7 @@ function signOut() {
 // Data changed while a sheet is open → redraw once it closes. Redrawing when nothing changed made the page flicker as sheets closed.
 let stale = false, pushT = 0;
 S.onChange(() => { clearTimeout(pushT); pushT = setTimeout(pushNow, 1500); });   // phone notifications follow the data
-S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) { stale = false; render(); } else { stale = true; renderStatus(); } });
+S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } else { stale = true; renderStatus(); } });
 window.addEventListener('mm:route', () => {
   document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
   render(); scrollTo(0, 0);
@@ -187,7 +196,7 @@ window.addEventListener('mm:route', () => {
 window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap') && stale) { stale = false; const y = scrollY; render(); scrollTo(0, y); } });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.getBackend()) return;
-  if (S.getBackend().name === 'google' && !google.hasValidToken()) { S.status.state = 'auth'; renderStatus(); return; }
+  if (S.getBackend().name === 'google' && !google.hasValidToken()) { S.status.state = 'auth'; renderStatus(); autoReconnect(); return; }
   S.refresh();
 });
 
@@ -195,10 +204,13 @@ P.applyTheme(); P.applyTextSize();
 const back = google.handleRedirect();                  // returning from Google sign-in?
 initNav();
 const mode = localStorage.getItem('mm_mode');
-if (back?.ok) { localStorage.setItem('mm_mode', 'google'); startGoogle(true); }
+if (back?.ok) { sessionStorage.removeItem('mm_auto_silent'); localStorage.setItem('mm_mode', 'google'); startGoogle(true); }
 else if (back?.error && !google.currentUser()) { localStorage.removeItem('mm_mode'); loginScreen(back.needsPrompt ? '' : 'Google sign-in failed: ' + back.error); }
 else if (mode === 'demo') startDemo();
-else if (mode === 'google' && google.currentUser()) { startGoogle(); if (back?.needsPrompt) setTimeout(() => google.signIn(true), 300); }
+else if (mode === 'google' && google.currentUser()) {
+  const auto = sessionStorage.getItem('mm_auto_silent'); sessionStorage.removeItem('mm_auto_silent');
+  startGoogle(); if (back?.needsPrompt && !auto) setTimeout(() => google.signIn(true), 300);   // an automatic quiet try that Google refused just shows Sync
+}
 else loginScreen();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
