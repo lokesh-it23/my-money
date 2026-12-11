@@ -910,3 +910,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } body { overflow
 .td-m { position: absolute; top: 50%; width: .875rem; height: .875rem; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--line); }
 .td-m.buy, .dot.buy { background: #2563eb; } .td-m.avg, .dot.avg { background: #a8a29e; } .td-m.now, .dot.now { background: var(--brand); }
 .dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; margin-right: .125rem; }
+.px-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .875rem; padding: .625rem .625rem .625rem .875rem; border-radius: 10px; background: var(--soft); }
+.px-src { font-size: .75rem; color: var(--muted); display: flex; align-items: center; gap: .375rem; min-width: 0; }
+.px-src svg { flex: none; }
+.px-btn { flex: none; display: inline-flex; align-items: center; gap: .375rem; white-space: nowrap; }
+.spin-ic { animation: spin .8s linear infinite !important; }
+.px-btn { background: var(--card) !important; color: var(--brand) !important; border: 1px solid color-mix(in srgb, var(--brand) 45%, var(--line)) !important; box-shadow: var(--shadow); }
+.px-btn:hover { background: color-mix(in srgb, var(--brand) 8%, var(--card)) !important; }

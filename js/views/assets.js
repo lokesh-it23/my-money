@@ -252,6 +252,10 @@ export function openAssetDetail(id) { nav(`#/wealth/asset/${encodeURIComponent(i
 export function renderAssetPage(root, id) {
   const a = S.get('Assets', id); if (!a) { root.innerHTML = '<a class="back-link" href="#/wealth">← Assets</a><section class="card center" style="margin-top:1rem"><p class="muted">This holding no longer exists.</p></section>'; return; }
   const v = C.assetValue(a), inv = C.assetInvested(a), g = v - inv, loan = a.asset_type === 'Loan Given';
+  // Today's price per unit: the live price when linked, otherwise value ÷ units.
+  const pxNow = Number(a.last_price) || (Number(a.units) > 0 ? v / Number(a.units) / (C.fxRate(a.currency) || 1) : 0);
+  const pxLabel = PX.MF_TYPES.has(a.asset_type) || /fund|nps/i.test(a.asset_type) ? 'Current NAV' : 'Current price';
+  const priv = x => privacy.hidden ? '••••' : `${a.currency && a.currency !== 'INR' ? a.currency + ' ' : '₹'}${Number(x).toLocaleString('en-IN', { maximumFractionDigits: Math.abs(x) >= 10 ? 2 : 4 })}`;
   const repaid = loan && inv ? 1 - v / inv : 0, cur = a.currency && a.currency !== 'INR' ? a.currency + ' ' : '₹';
   ensureHistory(a);
   const own = S.all('Trades').filter(t => t.asset_id === a.id);
@@ -270,12 +274,13 @@ export function renderAssetPage(root, id) {
     <section class="card"><div class="row between start"><div><span class="type-tag" style="background:color-mix(in srgb, ${CLASS_COLORS[a.category] || '#999'} 14%, var(--card));color:${CLASS_COLORS[a.category] || 'var(--muted)'}">${esc(a.category)}</span>
         <p class="big" style="font-size:1.875rem;margin:.5rem 0 .25rem">${inr(v, { full: true })}</p>
         <p class="small ${loan ? 'muted' : g >= 0 ? 'pos' : 'neg'}">${loan ? `${pct(repaid)} repaid` : `${icon(g >= 0 ? 'trendup' : 'trenddown', 'icon-svg i14')} ${inr(g, { sign: true, full: true })} (${inv ? (g >= 0 ? '+' : '') + pct(g / inv, 1) : '0%'})`}</p></div>
-      <div style="text-align:right"><span class="label">${loan ? 'Lent' : 'Invested'}</span><p style="font-weight:600;margin-top:.25rem">${inr(inv, { full: true })}</p></div></div>
+      <div style="text-align:right"><span class="label">${loan ? 'Lent' : 'Invested'}</span><p style="font-weight:600;margin-top:.25rem">${inr(inv, { full: true })}</p>
+        ${pxNow ? `<span class="label" style="display:block;margin-top:.625rem">${pxLabel}</span><p style="font-weight:600;margin-top:.25rem">${priv(pxNow)}</p>` : ''}</div></div>
       ${Number(a.units) ? `<div class="grid3" style="margin-top:1rem;padding-top:.875rem;border-top:1px solid var(--line)"><div><span class="label">Units</span><p style="font-weight:500">${Number(a.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })}</p></div>
-        <div><span class="label">Avg cost</span><p style="font-weight:500">${cur}${(Number(a.avg_price) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p></div>
-        <div><span class="label">Last price</span><p style="font-weight:500">${Number(a.last_price) ? cur + Number(a.last_price).toLocaleString('en-IN', { maximumFractionDigits: 4 }) : '—'}</p></div></div>` : ''}
-      ${!a.ticker && PX.linkKind(a.asset_type) && Number(a.units) > 0 ? `<p class="xs muted" style="margin-top:.5rem">No live price linked yet — the value uses your last trade or import. <button class="link xs" data-t="link">Find live price</button></p>` : ''}
-      ${a.ticker ? `<p class="xs muted" style="margin-top:.5rem">${Number(a.last_price) ? `Price as of ${esc(a.price_at ? niceDate(a.price_at) : 'today')} · ${PX.sourceLabel(a.ticker)}` : 'Linked to live price'} · <button class="link xs" data-t="refresh">Refresh now</button></p>`
+        <div><span class="label">Avg cost</span><p style="font-weight:500">${priv(Number(a.avg_price) || 0)}</p></div>
+        <div><span class="label">${pxLabel}</span><p style="font-weight:500">${pxNow ? `${priv(pxNow)}${Number(a.avg_price) ? `<span class="xs ${pxNow >= a.avg_price ? 'pos' : 'neg'}" style="display:block">${pxNow >= a.avg_price ? '▲' : '▼'} ${pct(Math.abs(pxNow / a.avg_price - 1), 1)} vs cost</span>` : ''}` : '—'}</p></div></div>` : ''}
+      ${PX.linkKind(a.asset_type) && Number(a.units) > 0 || a.ticker ? `<div class="px-bar"><span class="px-src">${a.ticker ? `${icon('check', 'icon-svg i12')} ${esc(PX.sourceLabel(a.ticker))}${Number(a.last_price) ? ` · ${esc(a.price_at ? niceDate(a.price_at) : 'today')}` : ' · not fetched yet'}` : `${icon('alert', 'icon-svg i12')} No live price linked — showing your last trade price`}</span>
+        <button class="btn small px-btn" data-t="${a.ticker ? 'refresh' : 'link'}">${lucide(a.ticker ? 'refresh-cw' : 'link', 'icon-svg i14')} ${a.ticker ? 'Refresh price' : 'Find live price'}</button></div>`
         : ['Bank FD', 'Corporate FD', 'Recurring Deposit'].includes(a.asset_type) && a.interest_rate ? '<p class="xs muted" style="margin-top:.5rem">Worked out from the interest rate and dates. Updated daily.</p>' : ''}
       ${a.status !== 'closed' && tradable ? `<div class="row gap" style="margin-top:1rem"><button class="btn small grow" data-t="buy">${icon('plus', 'icon-svg i14')} ${loan ? 'Lend more' : 'Buy'}</button><button class="btn small ghost grow" data-t="sell">${loan ? 'Repayment' : 'Sell'}</button>
         ${loan ? '' : '<button class="btn small ghost grow" data-t="dividend">Dividend</button>'}</div>` : ''}</section>
@@ -291,8 +296,9 @@ export function renderAssetPage(root, id) {
     const tb = e.target.closest('[data-t]'), t = tb?.dataset.t; if (!t) return;
     if (t === 'back') { goBack('#/wealth'); return; }
     if (t === 'kebab') return menu(tb, [{ label: 'Delete', icon: icon('x'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}? Its trades go too; linked transactions stay.`)) { S.all('Trades').filter(x => x.asset_id === id).forEach(x => S.remove('Trades', x.id)); S.remove('Assets', id); goBack('#/wealth'); toast('Deleted'); } } }]);
-    if (t === 'link') { tb.textContent = 'Searching…'; try { const l = await PX.findLink(a); if (!l) { tb.textContent = 'Find live price'; toast('No match found — edit the holding and search for it', 'err'); return openAssetForm(a); } S.update('Assets', a.id, l); await PX.refreshAll({ force: true }); toast('Live price linked'); } catch (err) { tb.textContent = 'Find live price'; toast(err.message, 'err'); } return; }
-    if (t === 'refresh') { tb.textContent = 'Refreshing…'; const r = await PX.refreshAll({ force: true }); toast(r.stocksSkipped ? 'Stock prices update when signed in with Google' : 'Prices refreshed'); return; }
+    if (t === 'link') { tb.disabled = true; tb.textContent = 'Searching…'; try { const l = await PX.findLink(a); if (!l) { toast('No match found — edit the holding and search for it', 'err'); return openAssetForm(a); } S.update('Assets', a.id, l); const q = await PX.refreshOne(S.get('Assets', a.id)); toast(`Live price linked: ${priv(q.price)}`); } catch (err) { tb.disabled = false; tb.textContent = 'Find live price'; toast(err.message, 'err'); } return; }
+    if (t === 'refresh') { tb.disabled = true; tb.innerHTML = `${lucide('refresh-cw', 'icon-svg i14 spin-ic')} Refreshing…`;
+      try { const q = await PX.refreshOne(a); toast(`${a.name.length > 24 ? a.name.slice(0, 24) + '…' : a.name}: ${priv(q.price)}`); } catch (err) { toast(err.message, 'err'); tb.disabled = false; tb.innerHTML = `${lucide('refresh-cw', 'icon-svg i14')} Refresh price`; } return; }
     if (t === 'edit') return openAssetForm(a);
     if (t === 'dividend') return dividendForm(a);
     tradeForm(a, t);

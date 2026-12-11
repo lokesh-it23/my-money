@@ -121,11 +121,25 @@ export async function linkAll() {
   return n;
 }
 
+/** Fetch today's price for one holding (the Refresh button on a holding). */
+export async function refreshOne(a) {
+  if (!a.ticker) { const l = await findLink(a); if (!l) throw new Error('No live price found for this holding'); S.update('Assets', a.id, l); a = S.get('Assets', a.id); }
+  const src = sourceOf(a.ticker); let q;
+  if (src === 'AMFI') q = await quoteMF(a.ticker.slice(5));
+  else if (src === 'CG') q = (await quoteCrypto([a.ticker.slice(3)]))[a.ticker.slice(3)];
+  else { if (!S.getBackend()?.quotes) throw new Error('Share & ETF prices update when signed in with Google'); q = (await quoteStocks([a.ticker]))[a.ticker]; }
+  if (!(q?.price > 0)) throw new Error('No price came back — try again in a moment');
+  S.update('Assets', a.id, { last_price: q.price, price_at: q.date || C.today(), current_value: Math.round(Number(a.units) * q.price * 100) / 100 });
+  return q;
+}
+
 // ── Refresh everything ──────────────────────────────────────────────
 let running = null;
 export const lastRefresh = () => Number(localStorage.getItem('mm_px_at') || 0);
 export function refreshAll({ force = false } = {}) {
-  if (running) return running;
+  // A refresh asked for while another runs (e.g. right after an import linked new holdings) runs again afterwards,
+  // instead of returning the older run that started before those links existed.
+  if (running) return force ? running.then(() => refreshAll({ force: true })) : running;
   if (!force && Date.now() - lastRefresh() < 3 * 3600e3) return Promise.resolve({ skipped: true });
   running = (async () => {
     const res = { updated: 0, failed: 0, stocksSkipped: 0 };
