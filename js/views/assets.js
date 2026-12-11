@@ -274,6 +274,7 @@ export function renderAssetPage(root, id) {
       ${Number(a.units) ? `<div class="grid3" style="margin-top:1rem;padding-top:.875rem;border-top:1px solid var(--line)"><div><span class="label">Units</span><p style="font-weight:500">${Number(a.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })}</p></div>
         <div><span class="label">Avg cost</span><p style="font-weight:500">${cur}${(Number(a.avg_price) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p></div>
         <div><span class="label">Last price</span><p style="font-weight:500">${Number(a.last_price) ? cur + Number(a.last_price).toLocaleString('en-IN', { maximumFractionDigits: 4 }) : '—'}</p></div></div>` : ''}
+      ${!a.ticker && PX.linkKind(a.asset_type) && Number(a.units) > 0 ? `<p class="xs muted" style="margin-top:.5rem">No live price linked yet — the value uses your last trade or import. <button class="link xs" data-t="link">Find live price</button></p>` : ''}
       ${a.ticker ? `<p class="xs muted" style="margin-top:.5rem">${Number(a.last_price) ? `Price as of ${esc(a.price_at ? niceDate(a.price_at) : 'today')} · ${PX.sourceLabel(a.ticker)}` : 'Linked to live price'} · <button class="link xs" data-t="refresh">Refresh now</button></p>`
         : ['Bank FD', 'Corporate FD', 'Recurring Deposit'].includes(a.asset_type) && a.interest_rate ? '<p class="xs muted" style="margin-top:.5rem">Worked out from the interest rate and dates. Updated daily.</p>' : ''}
       ${a.status !== 'closed' && tradable ? `<div class="row gap" style="margin-top:1rem"><button class="btn small grow" data-t="buy">${icon('plus', 'icon-svg i14')} ${loan ? 'Lend more' : 'Buy'}</button><button class="btn small ghost grow" data-t="sell">${loan ? 'Repayment' : 'Sell'}</button>
@@ -290,6 +291,7 @@ export function renderAssetPage(root, id) {
     const tb = e.target.closest('[data-t]'), t = tb?.dataset.t; if (!t) return;
     if (t === 'back') { goBack('#/wealth'); return; }
     if (t === 'kebab') return menu(tb, [{ label: 'Delete', icon: icon('x'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}? Its trades go too; linked transactions stay.`)) { S.all('Trades').filter(x => x.asset_id === id).forEach(x => S.remove('Trades', x.id)); S.remove('Assets', id); goBack('#/wealth'); toast('Deleted'); } } }]);
+    if (t === 'link') { tb.textContent = 'Searching…'; try { const l = await PX.findLink(a); if (!l) { tb.textContent = 'Find live price'; toast('No match found — edit the holding and search for it', 'err'); return openAssetForm(a); } S.update('Assets', a.id, l); await PX.refreshAll({ force: true }); toast('Live price linked'); } catch (err) { tb.textContent = 'Find live price'; toast(err.message, 'err'); } return; }
     if (t === 'refresh') { tb.textContent = 'Refreshing…'; const r = await PX.refreshAll({ force: true }); toast(r.stocksSkipped ? 'Stock prices update when signed in with Google' : 'Prices refreshed'); return; }
     if (t === 'edit') return openAssetForm(a);
     if (t === 'dividend') return dividendForm(a);
@@ -299,6 +301,8 @@ export function renderAssetPage(root, id) {
 
 /** Older holdings have no trade rows: add the first purchase (and any buys logged as tagged transactions) so the history is complete. */
 function ensureHistory(a) {
+  // Repair: an earlier tradebook import could leave a 0-unit "opening position" at an absurd price.
+  S.all('Trades').filter(t => t.asset_id === a.id && t.note === 'Opening position' && !(Number(t.units) > 0.0005) && Number(t.price) > 1e6).forEach(t => S.remove('Trades', t.id));
   if (ensureHistory.done.has(a.id)) return; ensureHistory.done.add(a.id);
   const own = S.all('Trades').filter(t => t.asset_id === a.id);
   const linked = new Set(S.all('Trades').map(t => t.tx_id).filter(Boolean));
@@ -350,9 +354,10 @@ function tradeDetail(a, tr) {
     body = `<div class="td-hero"><span class="cat-chip b">BUY</span><p class="big" style="font-size:1.625rem;margin:.375rem 0 .125rem">${money(amt)}</p>
         <p class="small muted">${q.toLocaleString('en-IN', { maximumFractionDigits: 4 })} units × ${price(p)} · ${niceDate(tr.date)}</p></div>
       ${nowPx ? `<section class="td-card"><p class="label">Today</p><div class="det-grid">
-        ${row(fund ? 'Current NAV' : 'Current price', `${price(nowPx)} <span class="xs ${gPct >= 0 ? 'pos' : 'neg'}">${gPct >= 0 ? '▲' : '▼'} ${pct(Math.abs(gPct), 1)}</span>`)}
+        ${row(a.ticker ? (fund ? 'Current NAV' : 'Current price') : 'Last known price', `${price(nowPx)} <span class="xs ${gPct >= 0 ? 'pos' : 'neg'}">${gPct >= 0 ? '▲' : '▼'} ${pct(Math.abs(gPct), 1)}</span>`)}
         ${row('Value of these units', money(valNow))}
         ${row(gain >= 0 ? 'Gain on this buy' : 'Loss on this buy', `${gain >= 0 ? '+' : '−'}${money(Math.abs(gain)).replace(/^-/, '')}`, gain >= 0 ? 'pos' : 'neg')}
+        ${a.ticker ? '' : '<p class="xs amber" style="grid-column:1/-1;margin:0">Not linked to a live price yet — tap “Find live price” on the holding.</p>'}
         ${row('Yearly return (CAGR)', cagr == null ? '<span class="muted">after a month</span>' : `${cagr >= 0 ? '+' : ''}${pct(cagr, 1)}`, cagr == null ? '' : cagr >= 0 ? 'pos' : 'neg')}</div>
         <div class="td-scale"><div class="td-track"><span class="td-m buy" style="left:${pos(p)}%" data-tip="You bought at ${price(p)}"></span>${avg ? `<span class="td-m avg" style="left:${pos(avg)}%" data-tip="Your average cost ${price(avg)}"></span>` : ''}<span class="td-m now" style="left:${pos(nowPx)}%" data-tip="Price now ${price(nowPx)}"></span></div>
           <div class="row between xs muted" style="margin-top:.375rem"><span><i class="dot buy"></i> Bought ${price(p)}</span>${avg ? `<span><i class="dot avg"></i> Avg ${price(avg)}</span>` : ''}<span><i class="dot now"></i> Now ${price(nowPx)}</span></div></div></section>` : '<p class="hint">Add a current price (or link a live price) to see what this buy is worth today.</p>'}

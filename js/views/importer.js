@@ -229,17 +229,17 @@ function planTrades(trades) {
   });
 }
 /** Rebuilds a holding from its trades (average-cost method), keeping any units bought before the tradebook starts as an opening position. */
-function rebuildFromTrades(assetId, target) {
+export function rebuildFromTrades(assetId, target) {
   const a = S.get('Assets', assetId); if (!a) return;
   S.all('Trades').filter(t => t.asset_id === assetId && t.note === 'Opening position').forEach(t => S.remove('Trades', t.id));
   const list = S.all('Trades').filter(t => t.asset_id === assetId && (t.kind === 'buy' || t.kind === 'sell')).sort((x, y) => (x.date + (x.kind === 'buy' ? 0 : 1)).localeCompare(y.date + (y.kind === 'buy' ? 0 : 1)));
   let units = 0, inv = 0, real = 0;
   const unitsT = list.reduce((s2, t) => s2 + (t.kind === 'buy' ? 1 : -1) * (Number(t.units) || 0), 0);
   // Units held before the first trade in the file (bought earlier than the tradebook covers).
-  const gap = target && Number(target.units) > unitsT + 1e-6 ? Number(target.units) - unitsT : 0;
+  const gap = target && Number(target.units) - unitsT > 0.001 ? Number(target.units) - unitsT : 0;   // ignore rounding dust (it made a 0-unit trade at a huge price)
   if (gap > 0 && list.length) {
     const invT = (() => { let u = 0, i = 0; for (const t of list) { const q = Number(t.units) || 0; if (t.kind === 'buy') { u += q; i += q * Number(t.price); } else if (u > 0) { i -= q * i / u; u -= q; } } return i; })();
-    const p0 = Math.max(0, (Number(target.invested) || 0) - invT) / gap || Number(target.avg_price) || list[0].price;
+    let p0 = Math.max(0, (Number(target.invested) || 0) - invT) / gap; if (!(p0 > 0) || p0 > 50 * (Number(target.avg_price) || list[0].price)) p0 = Number(target.avg_price) || list[0].price;
     const d0 = new Date(list[0].date); d0.setDate(d0.getDate() - 1);
     S.add('Trades', { asset_id: assetId, date: d0.toISOString().slice(0, 10), kind: 'buy', units: Math.round(gap * 1e4) / 1e4, price: p0, amount: Math.round(gap * p0 * 100) / 100, account_id: '', note: 'Opening position' });
     list.unshift({ kind: 'buy', units: gap, price: p0 });
@@ -357,6 +357,8 @@ export async function render(root) {
     dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) handle(e.dataTransfer.files[0], go); }; }
 }
 
+/** After an import: link the holdings to live prices (NSE / AMFI) and fetch today's price. */
+async function linkPrices() { try { const PX = await import('../prices.js'); const n = await PX.linkAll(); await PX.refreshAll({ force: true }); if (n) toast(`Live prices linked for ${n} holding${n === 1 ? '' : 's'}`); } catch {} }
 function counts(root) {
   const P = ui.preview; if (!P) return; const on = P.rows.filter(r => r._on).length, upd = P.rows.filter(r => r._on && r._match).length;
   if (P.kind === 'trades') { const nT = P.rows.filter(r => r._on).reduce((s2, r) => s2 + r.fresh.length, 0), b = root.querySelector('[data-import]'); if (b) { b.disabled = !nT; b.textContent = `Import ${nT} trade${nT === 1 ? '' : 's'}`; } const all = root.querySelector('[data-all]'); if (all) all.checked = on === P.rows.length; return; }
@@ -477,6 +479,7 @@ function doImport(go) {
         rebuildFromTrades(id, target);
       }
     });
+    linkPrices();
     addLog('assets', P.file, n); toast(`${n} trades imported${made ? ` · ${made} new holding${made === 1 ? '' : 's'}` : ''} · saving to your sheet`);
     ui.preview = null; return go();
   }
@@ -485,12 +488,15 @@ function doImport(go) {
     S.bulk(() => {
       for (const r of list) {
         const { _on, _match, _sheet, _dupe, ...a } = r;
-        if (_match) { const ex = S.get('Assets', _match); S.update('Assets', _match, { isin: ex.isin || a.isin || '', units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
+        if (_match) { const ex = S.get('Assets', _match), hasHistory = S.all('Trades').some(t => t.asset_id === _match && t.note === 'Imported from tradebook');
+          if (hasHistory) { if (a.isin && !ex.isin) S.update('Assets', _match, { isin: a.isin }); rebuildFromTrades(_match, { units: a.units || ex.units, invested: a.invested, avg_price: a.avg_price }); if (a.last_price) S.update('Assets', _match, { last_price: a.last_price, current_value: Math.round(Number(S.get('Assets', _match).units) * a.last_price * 100) / 100 }); updated++; continue; }
+          S.update('Assets', _match, { isin: ex.isin || a.isin || '', units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
         else { const row = S.add('Assets', { ...a, geography: a.currency === 'INR' ? 'India' : 'Global', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
           trades.push({ asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position' }); added++; }
       }
       trades.forEach(t => S.add('Trades', t));   // after the assets, so each table goes to the sheet in one request
     });
+    linkPrices();
     addLog('assets', P.file, list.length); toast(`${added} added${updated ? `, ${updated} updated` : ''} · saving to your sheet`);
   } else {
     S.bulk(() => { for (const r of list) { const { _on, _dup, ...t } = r; S.add('Transactions', t); } });

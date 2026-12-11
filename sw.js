@@ -1,5 +1,5 @@
 // Offline support: cache the app files so it opens without internet. Data sync is handled by the app.
-const CACHE = 'finora-v17';
+const CACHE = 'finora-v18';
 const FILES = ["./", "index.html", "manifest.webmanifest", "css/app.css", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "js/app.js", "js/backend-demo.js", "js/backend-google.js", "js/calc.js", "js/caticons.js", "js/cats.js", "js/config.js", "js/iconlib.js", "js/icons.js", "js/nav.js", "js/prefs.js", "js/prices.js", "js/push.js", "js/schema.js", "js/store.js", "js/types.js", "js/ui.js", "js/views/accounts.js", "js/views/assets.js", "js/views/calculators.js", "js/views/catmanager.js", "js/views/essentials.js", "js/views/goals.js", "js/views/importer.js", "js/views/loans.js", "js/views/menu.js", "js/views/money.js", "js/views/more.js", "js/views/overview.js", "js/views/profiles.js", "js/views/txform.js", "js/views/wealth.js"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'finora-data').map(k => caches.delete(k))))); self.clients.claim(); });

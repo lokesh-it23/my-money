@@ -83,6 +83,44 @@ export async function fxRates() {
   return Object.fromEntries(Object.entries(r.rates || {}).filter(([k, v]) => v > 0 && k !== 'INR').map(([k, v]) => [k, Math.round(1 / v * 10000) / 10000]));
 }
 
+// ── Linking holdings to a live price automatically ────────────────
+// Imported holdings arrive with a symbol (GOLDBEES) or a fund name + ISIN but no price link, so they never updated
+// and the app fell back to the last trade price. Link them: NSE symbol → Google Finance; fund ISIN → its AMFI scheme.
+const failKey = 'mm_link_fail';
+const failed = () => { try { return JSON.parse(localStorage.getItem(failKey) || '{}'); } catch { return {}; } };
+export async function findLink(a) {
+  const kind = /\bfund\b|scheme/i.test(a.name) && !/etf|bees/i.test(a.name) ? 'mf' : linkKind(a.asset_type);
+  if (kind === 'stock' || (!kind && /^INE/i.test(a.isin || ''))) {
+    const sym = String(a.name).trim().toUpperCase().replace(/-(E|BE|BZ|SM|ST)$/, '');
+    const nse = await loadList('nse'), hit = nse.find(([s]) => s === sym);
+    if (hit) return { ticker: `NSE:${hit[0]}`, currency: 'INR', geography: a.geography || 'India' };
+    return null;
+  }
+  if (kind === 'mf') {
+    const q = String(a.name).replace(/\s*-\s*(direct|regular)?\s*plan.*$/i, '').replace(/\b(direct|growth|option|plan|idcw)\b/gi, '').replace(/\s+/g, ' ').trim();
+    const hits = (await json(`${MFAPI}/search?q=${encodeURIComponent(q)}`)).slice(0, 25);
+    if (!hits.length) return null;
+    const wantDirect = !/regular/i.test(a.name), wantIdcw = /idcw|dividend/i.test(a.name);
+    const rank = h => (/direct/i.test(h.schemeName) === wantDirect ? 0 : 2) + ((/idcw|dividend/i.test(h.schemeName)) === wantIdcw ? 0 : 1) + (/bonus|segregated/i.test(h.schemeName) ? 3 : 0);
+    hits.sort((x, y) => rank(x) - rank(y));
+    if (a.isin) for (const h of hits.slice(0, 8)) {          // confirm with the ISIN when we have one
+      try { const m = (await json(`${MFAPI}/${h.schemeCode}/latest`)).meta || {}; if ([m.isin_growth, m.isin_div_reinvestment].includes(a.isin)) return { ticker: `AMFI:${h.schemeCode}`, currency: 'INR' }; } catch {}
+    }
+    return rank(hits[0]) === 0 ? { ticker: `AMFI:${hits[0].schemeCode}`, currency: 'INR' } : null;
+  }
+  return null;
+}
+/** Link every unlinked holding that we can, then fetch prices. Returns how many were linked. */
+export async function linkAll() {
+  const f = failed(), todo = C.activeAssets().filter(a => !a.ticker && Number(a.units) > 0 && !f[a.id]);
+  let n = 0;
+  for (const a of todo) {
+    try { const l = await findLink(a); if (l) { S.update('Assets', a.id, l); n++; } else f[a.id] = Date.now(); } catch { /* offline: try again next time */ }
+  }
+  localStorage.setItem(failKey, JSON.stringify(f));
+  return n;
+}
+
 // ── Refresh everything ──────────────────────────────────────────────
 let running = null;
 export const lastRefresh = () => Number(localStorage.getItem('mm_px_at') || 0);
@@ -99,6 +137,7 @@ export function refreshAll({ force = false } = {}) {
       S.setSetting('fx_live', JSON.stringify(Object.fromEntries(keep.filter(k => rates[k]).map(k => [k, rates[k]]))));
       S.setSetting('fx_at', new Date().toISOString());
     } catch { res.failed++; }
+    try { await linkAll(); } catch {}
     const linked = C.activeAssets().filter(a => a.ticker && Number(a.units) > 0);
     const apply = (a, q) => {
       if (!(q?.price > 0)) { res.failed++; return; }
