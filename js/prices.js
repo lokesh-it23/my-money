@@ -107,8 +107,11 @@ export async function fxOn(cur, date) {
   if (!cur || cur === 'INR') return 1;
   if (!date || date >= C.today()) return C.fxRate(cur);
   const k = `mm_fx_${cur}_${date}`, hit = Number(localStorage.getItem(k)); if (hit > 0) return hit;
-  const r = await json(`https://api.frankfurter.app/${date}?from=${encodeURIComponent(cur)}&to=INR`);
-  const v = Number(r.rates?.INR); if (!(v > 0)) throw new Error('No rate for that date');
+  // ECB reference rates (frankfurter.dev); currencies the ECB doesn't cover (AED, TWD, SAR…) come from the daily currency-api.
+  let v = 0;
+  try { v = Number((await json(`https://api.frankfurter.dev/v1/${date}?from=${encodeURIComponent(cur)}&to=INR`)).rates?.INR); } catch {}
+  if (!(v > 0)) { const c = cur.toLowerCase(); v = Number((await json(`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${date}/v1/currencies/${c}.min.json`))[c]?.inr); }
+  if (!(v > 0)) throw new Error('No rate for that date');
   localStorage.setItem(k, String(v)); return v;
 }
 /** ₹ per unit of each currency. */
@@ -187,11 +190,11 @@ export function fillTradeFx() {
 export function refreshAll({ force = false } = {}) {
   // A refresh asked for while another runs (e.g. right after an import linked new holdings) runs again afterwards,
   // instead of returning the older run that started before those links existed.
+  fillTradeFx();   // cheap when nothing is missing; rates are cached per day
   if (running) return force ? running.then(() => refreshAll({ force: true })) : running;
   if (!force && Date.now() - lastRefresh() < 3 * 3600e3) return Promise.resolve({ skipped: true });
   running = (async () => {
     const res = { updated: 0, failed: 0, stocksSkipped: 0 };
-    fillTradeFx();
     try {
       const rates = await fxRates();
       const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK'];
