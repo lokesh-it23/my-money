@@ -1048,3 +1048,8 @@ select.mini-in { width: auto; }
 .emo-strip button { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 1.25rem; cursor: pointer; }
 .emo-strip button.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, var(--card)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 30%, transparent); }
 @media (min-width: 700px) { .emo-strip { flex-wrap: wrap; overflow: visible; } }
+.mkt-chips { display: flex; gap: .375rem; margin: 0 0 .5rem; flex-wrap: wrap; }
+.mkt-chips[hidden] { display: none; }
+.mkt-chips button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 99px; padding: .3rem .8rem; font: inherit; font-size: .8125rem; cursor: pointer; }
+.mkt-chips button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.res-head { margin: 0; padding: .5rem .75rem .25rem; font-size: .6875rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: color-mix(in srgb, var(--line) 30%, var(--card)); }

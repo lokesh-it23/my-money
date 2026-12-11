@@ -63,7 +63,7 @@ export function normaliseCode(raw) {
   return /^[A-Z_]{2,9}$/.test(x) ? `${x}:${y}` : null;
 }
 export const exchangeInfo = code => EX_CUR[String(code).split(':')[0].toUpperCase()] || ['', 'Other'];
-export async function searchStocks(q) {
+export async function searchStocks(q, market = 'all') {
   const raw = q.trim(); q = raw.toLowerCase(); if (q.length < 2) return [];
   const out = [];
   const code = normaliseCode(raw);                                // a Google Finance code typed or pasted
@@ -83,7 +83,8 @@ export async function searchStocks(q) {
   // Korea, Taiwan, China, Hong Kong, Japan, Europe, Canada, Australia… (about 13,500 companies, biggest first)
   const g = gl.map(([s, n, ex, rk]) => { const r = score(s, n); if (r >= 9) return null; const [cur, geo] = exchangeInfo(ex); return { sym: s, name: n, ex, code: `${ex}:${s}`, cur, geo, sc: r - rk * 0.15 }; }).filter(Boolean);
   const seen = new Set(out.map(x => x.code));
-  out.push(...[...a, ...b, ...g].filter(x => !seen.has(x.code)).sort((x, y) => x.sc - y.sc || x.name.length - y.name.length).slice(0, 15));
+  const pool = market === 'india' ? a : market === 'us' ? b : market === 'global' ? g : [...a, ...b, ...g];
+  out.push(...pool.filter(x => !seen.has(x.code)).sort((x, y) => x.sc - y.sc || x.name.length - y.name.length).slice(0, 15));
   return out;
 }
 /** Look a Google Finance code up through your sheet: { price, currency, name } or null. */

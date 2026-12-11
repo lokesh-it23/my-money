@@ -742,6 +742,25 @@ function myTypes(kind, redraw) {
 function liveLink(el, f, typeSel, a) {
   const box = el.querySelector('#af-link'), q = el.querySelector('#af-q'), res = el.querySelector('#af-res'), linked = el.querySelector('#af-linked'), priceP = el.querySelector('#af-price');
   let kind = null, timer = null, manualInv = !!a.invested && !a.ticker, autoName = '';
+  const MKT = { all: 'All', india: 'India', us: 'US', global: 'Global' };
+  let market = 'all';
+  const chips = document.createElement('div'); chips.className = 'mkt-chips'; chips.setAttribute('role', 'tablist');
+  box.insertBefore(chips, box.querySelector('.link-box'));
+  const drawChips = () => { chips.innerHTML = Object.entries(MKT).map(([k, l]) => `<button type="button" role="tab" data-mkt="${k}" class="${market === k ? 'on' : ''}" aria-selected="${market === k}">${l}</button>`).join('');
+    chips.hidden = !!f.ticker.value || kind === 'crypto'; };
+  chips.addEventListener('click', e => { const m = e.target.closest('[data-mkt]')?.dataset.mkt; if (!m) return; market = m; drawChips(); q.focus(); if (q.value.trim().length >= 2) q.dispatchEvent(new Event('input')); });
+  const mfHtml = (grp, i) => { const v = grp.variants[0];
+    return `<button type="button" class="res" data-code="AMFI:${v.code}" data-name="${esc(v.name)}" data-p="${v.nav || ''}" data-d="${v.date || ''}"><b>${esc(grp.base)}</b> <span class="xs muted">(${v.code})</span>
+      <span class="xs muted" style="display:block">Mutual fund · ${esc([v.plan, v.option].filter(Boolean).join(' · '))}${v.recommended ? ' <span class="rec">Recommended</span>' : ''}${v.nav ? ` · NAV ₹${v.nav}` : ''}</span></button>
+      ${grp.variants.length > 1 ? `<button type="button" class="more-v" data-more="${i}-${v.code}">${icon('chev', 'icon-svg i12')} ${grp.variants.length - 1} more option${grp.variants.length > 2 ? 's' : ''}</button>
+      <div class="variants" data-vars="${i}-${v.code}" hidden>${grp.variants.slice(1).map(x => `<button type="button" class="res sub" data-code="AMFI:${x.code}" data-name="${esc(x.name)}" data-p="${x.nav || ''}" data-d="${x.date || ''}"><span class="truncate" style="display:block">${esc(x.name)}</span><span class="xs muted">${esc([x.plan, x.option].filter(Boolean).join(' · '))}${x.nav ? ` · NAV ₹${x.nav}` : ''}</span></button>`).join('')}</div>` : ''}`; };
+  /** Picking a fund while the type says "Direct Stock" (or a stock while it says "Mutual Fund") switches the product type to match. */
+  const matchType = code => {
+    const isMF = code.startsWith('AMFI:'), opts = [...typeSel.options].map(o => o.value);
+    const want = isMF ? (kind === 'mf' ? null : opts.find(o => /^equity mutual fund$/i.test(o)) || opts.find(o => /mutual fund|index fund/i.test(o)))
+      : code.startsWith('CG:') || kind === 'stock' ? null : opts.find(o => o === 'ETF' && /etf|bees/i.test(code)) || opts.find(o => o === 'Direct Stock');
+    if (want && typeSel.value !== want) { typeSel.value = want; typeSel.dispatchEvent(new Event('change')); }
+  };
   const fmtP = (p, cur) => cur && cur !== 'INR' ? `${cur} ${Number(p).toLocaleString('en-IN', { maximumFractionDigits: 4 })}` : `₹${Number(p).toLocaleString('en-IN', { maximumFractionDigits: 4 })}`;
   const recalc = () => {
     const u = Number(f.units.value) || 0, avg = Number(f.avg_price.value) || 0, p = Number(f.last_price.value) || 0;
@@ -753,14 +772,15 @@ function liveLink(el, f, typeSel, a) {
   const showLinked = () => {
     const t = f.ticker.value;
     linked.innerHTML = t ? `<span class="linked"><b class="truncate">${esc(f.name.value || t)}</b><span class="xs muted">${esc(t.replace(/^(AMFI|CG):/, ''))}</span><span class="src">${PX.sourceLabel(t)}</span><button type="button" class="mini" data-unlink aria-label="Remove link">${icon('x', 'icon-svg i14')}</button></span>` : '';
-    q.hidden = !!t; el.querySelector('#af-link-h').hidden = !!t;
+    q.hidden = !!t; el.querySelector('#af-link-h').hidden = !!t; drawChips?.();
     priceP.innerHTML = t && Number(f.last_price.value) ? `<span class="pos">● Live price ${fmtP(f.last_price.value, f.currency.value)}</span><span class="muted"> · ${esc(f.price_at.value || C.today())}</span>` : t ? '<span class="muted">Price updates when you sync with Google.</span>' : '';
   };
   const sync = () => {
     kind = PX.linkKind(typeSel.value);
     box.hidden = !kind;
-    q.placeholder = kind === 'mf' ? 'Search mutual fund…' : kind === 'crypto' ? 'Search coin (e.g. bitcoin)…' : 'Search stock or ETF (e.g. Reliance, AAPL)…';
+    q.placeholder = kind === 'mf' ? 'Search fund, e.g. UTI Nifty 50…' : kind === 'crypto' ? 'Search coin (e.g. bitcoin)…' : 'Search stock, ETF or fund (e.g. Reliance, QQQM, Samsung)…';
     if (kind === 'crypto') el.querySelector('#af-u-l').textContent = 'Quantity';
+    if (kind === 'mf' && market === 'us' || kind === 'mf' && market === 'global') market = 'india';
     if (!kind && f.ticker.value) { f.ticker.value = ''; f.last_price.value = ''; }
     showLinked();
   };
@@ -789,23 +809,21 @@ function liveLink(el, f, typeSel, a) {
     draw('<p class="hint" style="padding:.5rem .75rem">Searching…</p>');
     timer = setTimeout(async () => {
       try {
-        if (kind === 'mf') {
-          const g = await PX.searchMF(term);
-          draw(g.map((grp, i) => { const v = grp.variants[0];
-            return `<button type="button" class="res" data-code="AMFI:${v.code}" data-name="${esc(v.name)}" data-p="${v.nav || ''}" data-d="${v.date || ''}"><b>${esc(grp.base)}</b> <span class="xs muted">(${v.code})</span>
-              <span class="xs muted" style="display:block">${esc([v.plan, v.option].filter(Boolean).join(' · '))}${v.recommended ? ' <span class="rec">Recommended</span>' : ''}${v.nav ? ` · NAV ₹${v.nav}` : ''}</span></button>
-              ${grp.variants.length > 1 ? `<button type="button" class="more-v" data-more="${i}">${icon('chev', 'icon-svg i12')} ${grp.variants.length - 1} more option${grp.variants.length > 2 ? 's' : ''}</button>
-              <div class="variants" data-vars="${i}" hidden>${grp.variants.slice(1).map(x => `<button type="button" class="res sub" data-code="AMFI:${x.code}" data-name="${esc(x.name)}" data-p="${x.nav || ''}" data-d="${x.date || ''}"><span class="truncate" style="display:block">${esc(x.name)}</span><span class="xs muted">${esc([x.plan, x.option].filter(Boolean).join(' · '))}${x.nav ? ` · NAV ₹${x.nav}` : ''}</span></button>`).join('')}</div>` : ''}`; }).join('')
-            || '<p class="hint" style="padding:.5rem .75rem">No fund found. Try a shorter name.</p>');
-        } else if (kind === 'crypto') {
+        if (kind === 'crypto') {
           const list = await PX.searchCrypto(term);
           draw(list.map(c => `<button type="button" class="res" data-code="${c.code}" data-name="${esc(c.name)}" data-cur="INR"><b>${esc(c.name)}</b><span class="xs muted" style="display:block">${esc(c.sym)}${c.rank ? ' · #' + c.rank : ''} · CoinGecko</span></button>`).join('') || '<p class="hint" style="padding:.5rem .75rem">No coin found.</p>');
         } else {
-          const list = await PX.searchStocks(term);
-          const custom = '';
-          draw(list.map(s => s.direct ? `<button type="button" class="res direct" data-code="${esc(s.code)}" data-name="${esc(s.code)}" data-cur="${s.cur}" data-geo="${s.geo}" data-direct="1"><b>Use ${esc(s.code)}</b><span class="xs muted" style="display:block">Google Finance code · ${esc(s.ex)}${s.geo && s.geo !== 'Other' ? ' · ' + esc(s.geo) : ''} — we'll check it with Google</span></button>`
-            : `<button type="button" class="res" data-code="${esc(s.code)}" data-name="${esc(s.name)}" data-cur="${s.cur}" data-geo="${s.geo}"><b>${esc(s.name)}</b><span class="xs muted" style="display:block">${esc(s.sym)} · ${esc(s.ex)}${s.geo && s.geo !== 'India' && s.geo !== 'USA' ? ' · ' + esc(s.geo) : ''}${s.etf ? ' · ETF' : ''}${s.cur && s.cur !== 'INR' && s.cur !== 'USD' ? ' · ' + esc(s.cur) : ''}</span></button>`).join('') + custom
-            || '<p class="hint" style="padding:.5rem .75rem">No match. Type the Google Finance code instead — exchange:symbol, e.g. NASDAQ:QQQM, LON:VUSA, TYO:7203, KRX:005930, HKG:0700, NSE:GOLDBEES (005930:KRX from a Google Finance link works too).</p>');
+          // Stocks, ETFs and Indian mutual funds together, narrowed by the market chips (All · India · US · Global).
+          const wantMF = (market === 'all' || market === 'india') && term.length >= 3;
+          const [list, funds] = await Promise.all([PX.searchStocks(term, market), wantMF ? PX.searchMF(term).catch(() => []) : []]);
+          if (q.value.trim() !== term) return;                                  // a newer search is on its way
+          const stocks = list.map(s => s.direct ? `<button type="button" class="res direct" data-code="${esc(s.code)}" data-name="${esc(s.code)}" data-cur="${s.cur}" data-geo="${s.geo}" data-direct="1"><b>Use ${esc(s.code)}</b><span class="xs muted" style="display:block">Google Finance code · ${esc(s.ex)}${s.geo && s.geo !== 'Other' ? ' · ' + esc(s.geo) : ''} — we'll check it with Google</span></button>`
+            : `<button type="button" class="res" data-code="${esc(s.code)}" data-name="${esc(s.name)}" data-cur="${s.cur}" data-geo="${s.geo}"><b>${esc(s.name)}</b><span class="xs muted" style="display:block">${esc(s.sym)} · ${esc(s.ex)}${s.geo && s.geo !== 'India' && s.geo !== 'USA' ? ' · ' + esc(s.geo) : ''}${s.etf ? ' · ETF' : ''}${s.cur && s.cur !== 'INR' && s.cur !== 'USD' ? ' · ' + esc(s.cur) : ''}</span></button>`).join('');
+          const mfs = funds.slice(0, kind === 'mf' ? 6 : 4).map(mfHtml).join('');
+          const head = t => `<p class="res-head">${t}</p>`;
+          const parts = kind === 'mf' ? [mfs && head('Mutual funds · AMFI'), mfs, stocks && head('Stocks & ETFs'), stocks] : [stocks && head('Stocks & ETFs'), stocks, mfs && head('Mutual funds · AMFI'), mfs];
+          draw(parts.filter(Boolean).join('')
+            || `<p class="hint" style="padding:.5rem .75rem">Nothing found${market !== 'all' ? ` in ${MKT[market]} — try All` : ''}. You can also type the Google Finance code, e.g. NSE:GOLDBEES, NASDAQ:QQQM, KRX:005930 or 005930:KRX (from a Google Finance link).</p>`);
         }
       } catch (e) { draw(`<p class="hint neg" style="padding:.5rem .75rem">Search failed (${esc(e.message)}). Check your internet connection.</p>`); }
     }, 300);
@@ -817,10 +835,11 @@ function liveLink(el, f, typeSel, a) {
       b.querySelector('.xs').textContent = 'Checking with Google Finance…';
       PX.checkCode(b.dataset.code).then(r => {
         if (!r) { b.querySelector('.xs').textContent = 'Google Finance doesn\'t know this code — check the exchange and symbol'; return; }
-        pick(b.dataset.code, r.name || b.dataset.code, r.currency === 'GBX' ? 'GBP' : (r.currency || b.dataset.cur), b.dataset.geo, r.currency === 'GBX' ? r.price / 100 : r.price, C.today());
+        matchType(b.dataset.code); pick(b.dataset.code, r.name || b.dataset.code, r.currency === 'GBX' ? 'GBP' : (r.currency || b.dataset.cur), b.dataset.geo, r.currency === 'GBX' ? r.price / 100 : r.price, C.today());
       }).catch(() => pick(b.dataset.code, b.dataset.code, b.dataset.cur, b.dataset.geo));
       return;
     }
+    matchType(b.dataset.code);
     pick(b.dataset.code, b.dataset.name, b.dataset.cur || (b.dataset.code.startsWith('AMFI:') ? 'INR' : ''), b.dataset.geo || (b.dataset.code.startsWith('AMFI:') ? 'India' : ''), b.dataset.p, b.dataset.d);
   });
   linked.addEventListener('click', e => { if (e.target.closest('[data-unlink]')) { f.ticker.value = ''; f.last_price.value = ''; f.price_at.value = ''; showLinked(); q.focus(); } });
