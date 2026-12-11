@@ -175,8 +175,8 @@ export async function refreshOne(a) {
 // ── Refresh everything ──────────────────────────────────────────────
 let running = null;
 /** Exchange rates refresh on their own, much more often than prices (every ~10 minutes while the app is open):
- *  Google Finance CURRENCY:XXXINR through your sheet — the same numbers Google shows — with open.er-api's
- *  daily reference rates as the fallback (and for currencies Google doesn't return). Rates you typed yourself stay. */
+ *  live market rates first, Google Finance (CURRENCY:XXXINR via your sheet) for anything missing, and open.er-api's
+ *  daily reference rates last. Rates you typed yourself stay. */
 const FX_KEEP = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'THB', 'MYR', 'IDR', 'BHD', 'OMR'];
 let fxRunning = null;
 export function refreshFx({ force = false } = {}) {
@@ -184,14 +184,16 @@ export function refreshFx({ force = false } = {}) {
   if (!force && Date.now() - (Number(localStorage.getItem('mm_fx_at')) || 0) < 10 * 60e3) return Promise.resolve(false);
   return fxRunning = (async () => {
     const live = {}; let src = '';
-    try { const r = await fxRates(); for (const c of FX_KEEP) if (r[c]) live[c] = r[c]; src = 'Daily reference rate'; } catch {}
-    try {
-      if (S.getBackend()?.quotes) {
-        const q = await quoteStocks(FX_KEEP.map(c => `CURRENCY:${c}INR`)); let n = 0;
-        for (const c of FX_KEEP) { const v = q[`CURRENCY:${c}INR`]?.price; if (v > 0) { live[c] = Math.round(v * 10000) / 10000; n++; } }
-        if (n) src = 'Google Finance';
-      }
+    // 1. Live market rates (Coinbase's public rates: same as Google Finance to 2 decimals, no sign-in needed).
+    try { const j = await json('https://api.coinbase.com/v2/exchange-rates?currency=INR'), r = j?.data?.rates || {};
+      for (const c of FX_KEEP) { const v = Number(r[c]); if (v > 0) live[c] = Math.round(1 / v * 10000) / 10000; } if (Object.keys(live).length) src = 'Live market rate'; } catch {}
+    // 2. Anything missing: Google Finance through your sheet, then the daily reference rate.
+    let miss = FX_KEEP.filter(c => !live[c]);
+    if (miss.length) try {
+      if (S.getBackend()?.quotes) { const q = await quoteStocks(miss.map(c => `CURRENCY:${c}INR`)); for (const c of miss) { const v = q[`CURRENCY:${c}INR`]?.price; if (v > 0) live[c] = Math.round(v * 10000) / 10000; } src ||= 'Google Finance'; }
     } catch {}
+    miss = FX_KEEP.filter(c => !live[c]);
+    if (miss.length) try { const r = await fxRates(); for (const c of miss) if (r[c]) live[c] = r[c]; src ||= 'Daily reference rate'; } catch {}
     if (!Object.keys(live).length) throw new Error('No exchange rates');
     const manual = S.settingJSON('fx_manual', {});
     S.setSetting('fx_live', JSON.stringify(live));

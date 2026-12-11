@@ -261,7 +261,7 @@ function fxSheet(curList) {
   const rates = S.settingJSON('fx_rates', {}), live = S.settingJSON('fx_live', {}), manual = S.settingJSON('fx_manual', {});
   const curs = [...new Set([...(curList || []), 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'])].filter(c => c !== 'INR');
   const def = C.FX, ago = fxAgo();
-  sheet('Exchange rates', `<p class="small muted" style="margin-top:0">₹ for 1 unit of each currency. ${ago ? `Live rates update automatically every few hours · last updated <b>${ago}</b>.` : 'Live rates load automatically when you are online.'} Type a rate to use your own; it then stays fixed until you reset it.</p>
+  sheet('Exchange rates', `<p class="small muted" style="margin-top:0">₹ for 1 unit of each currency. ${ago ? `Live rates update every 10 minutes · last updated <b>${ago}</b>.` : 'Live rates load automatically when you are online.'} Type a rate to use your own; it then stays fixed until you reset it.</p>
     <button class="btn ghost small" data-fxr>${lucide('refresh-cw', 'icon-svg i14')} Refresh live rates now</button>
     <form class="form" id="fx" style="margin-top:.75rem">${curs.map(c => `<div class="fx-row"><span class="fx-c">${c}</span><div class="grow"><input name="${c}" type="number" step="any" value="${rates[c] || def[c] || ''}" aria-label="${c} rate">
       <span class="xs ${manual[c] ? 'amber' : 'muted'}">${manual[c] ? `Your rate · live ${live[c] ? '₹' + live[c] : 'n/a'} <button type="button" class="link xs" data-reset="${c}">Use live</button>` : live[c] ? 'Live rate' : 'Default rate'}</span></div></div>`).join('')}
@@ -273,7 +273,7 @@ function fxSheet(curList) {
     el.addEventListener('click', async e => {
       const r = e.target.closest('[data-reset]')?.dataset.reset;
       if (r) { const man = { ...manual }; delete man[r]; S.setSetting('fx_manual', JSON.stringify(man)); if (live[r]) S.setSetting('fx_rates', JSON.stringify({ ...rates, [r]: live[r] })); close(); toast(`${r} uses the live rate again`); return; }
-      if (e.target.closest('[data-fxr]')) { e.target.closest('[data-fxr]').textContent = 'Refreshing…'; const PX = await import('../prices.js'); await PX.refreshAll({ force: true }); close(); toast(S.setting('fx_at') ? 'Live rates updated' : 'Could not reach the rates service'); }
+      if (e.target.closest('[data-fxr]')) { e.target.closest('[data-fxr]').textContent = 'Refreshing…'; const PX = await import('../prices.js'); await PX.refreshFx({ force: true }); PX.refreshAll({ force: true }).catch(() => {}); close(); toast(S.setting('fx_at') ? 'Live rates updated' : 'Could not reach the rates service'); }
     });
   } });
 }
