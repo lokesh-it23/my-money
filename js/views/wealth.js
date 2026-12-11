@@ -92,7 +92,7 @@ const allocUI = { open: new Set(), sel: null, by: 'holding', hide: {} };
 /** Lighter / darker steps of one colour, so a class's holdings stay in that class's colour family. */
 function shades(hex, n) {
   const c = hex.replace('#', ''), rgb = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16));
-  return Array.from({ length: n }, (_, i) => { const t = n < 2 ? 0 : (i / (n - 1)) * 1.3 - .45;   // −0.45 (darker) … +0.85 (lighter)
+  return Array.from({ length: n }, (_, i) => { const t = n < 2 ? 0 : (i / (n - 1)) * .95 - .3;   // −0.3 (darker) … +0.65 (lighter)
     return '#' + rgb.map(v => Math.round(t < 0 ? v * (1 + t) : v + (255 - v) * t * .8).toString(16).padStart(2, '0')).join(''); });
 }
 /** Inside one asset class: a donut of its holdings (or types). Untick to hide one from this chart for now — nothing is saved. */
