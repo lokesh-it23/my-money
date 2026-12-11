@@ -172,6 +172,18 @@ export async function refreshOne(a) {
 // ── Refresh everything ──────────────────────────────────────────────
 let running = null;
 export const lastRefresh = () => Number(localStorage.getItem('mm_px_at') || 0);
+/** Gives foreign trades that have no exchange rate the rate on their own date (older or hand-typed trades). */
+let fxFilling = null;
+export function fillTradeFx() {
+  return fxFilling || (fxFilling = (async () => {
+    let n = 0;
+    try {
+      const todo = S.all('Trades').filter(t => !Number(t.fx_rate) && ['buy', 'sell', 'dividend'].includes(t.kind)).map(t => [t, S.get('Assets', t.asset_id)]).filter(([, a]) => a && a.currency && a.currency !== 'INR').slice(0, 300);
+      for (const [t, a] of todo) { try { const v = await fxOn(a.currency, t.date); if (v > 0) { S.update('Trades', t.id, { fx_rate: Math.round(v * 10000) / 10000 }); n++; } } catch { break; } }
+    } catch {}
+    fxFilling = null; return n;
+  })());
+}
 export function refreshAll({ force = false } = {}) {
   // A refresh asked for while another runs (e.g. right after an import linked new holdings) runs again afterwards,
   // instead of returning the older run that started before those links existed.
@@ -179,6 +191,7 @@ export function refreshAll({ force = false } = {}) {
   if (!force && Date.now() - lastRefresh() < 3 * 3600e3) return Promise.resolve({ skipped: true });
   running = (async () => {
     const res = { updated: 0, failed: 0, stocksSkipped: 0 };
+    fillTradeFx();
     try {
       const rates = await fxRates();
       const keep = ['USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'SAR', 'KWD', 'QAR', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK'];

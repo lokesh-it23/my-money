@@ -384,13 +384,7 @@ export async function render(root) {
 
 /** After an import: link the holdings to live prices (NSE / AMFI) and fetch today's price. */
 /** Foreign trades without an exchange rate get the rate on their own date (ECB reference via frankfurter.app). */
-async function fillFx() {
-  try { const PX = await import('../prices.js');
-    const todo = S.all('Trades').filter(t => !Number(t.fx_rate) && ['buy', 'sell', 'dividend'].includes(t.kind)).map(t => [t, S.get('Assets', t.asset_id)]).filter(([, a]) => a && a.currency && a.currency !== 'INR').slice(0, 300);
-    let n = 0; for (const [t, a] of todo) { try { const v = await PX.fxOn(a.currency, t.date); if (v > 0) { S.update('Trades', t.id, { fx_rate: Math.round(v * 10000) / 10000 }); n++; } } catch { break; } }
-    if (n) toast(`Exchange rates added to ${n} foreign trade${n === 1 ? '' : 's'}`);
-  } catch {}
-}
+async function fillFx() { try { const PX = await import('../prices.js'); const n = await PX.fillTradeFx(); if (n) toast(`Exchange rates added to ${n} foreign trade${n === 1 ? '' : 's'}`); } catch {} }
 async function linkPrices() { fillFx(); try { const PX = await import('../prices.js'); const n = await PX.linkAll(); await PX.refreshAll({ force: true }); if (n) toast(`Live prices linked for ${n} holding${n === 1 ? '' : 's'}`); } catch {} }
 function counts(root) {
   const P = ui.preview; if (!P) return; const on = P.rows.filter(r => r._on).length, upd = P.rows.filter(r => r._on && r._match).length;
