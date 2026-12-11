@@ -2,6 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>
+  // Clean addresses: every page (…/my-money/wealth/asset/1) loads this same file, so relative links resolve from the app's folder.
+  (function(){var p=location.pathname,m=p.match(/^(.*?\/my-money\/)/),b=m?m[1]:"/";window.__BASE=b;document.write('<base href="'+b+'">');
+    var q=new URLSearchParams(location.search),r=q.get("r");            // arrived through 404.html (a deep link opened directly)
+    if(r!==null){history.replaceState(null,"",b+r.replace(/^\/+/,""));}
+  })();
+  </script>
   <meta name="viewport" id="vp" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
   <title>Finora</title>
   <meta name="claude:search" content="A mobile-first personal finance app: track expenses, income, transfers, account balances and net worth, with a dashboard of monthly spending, budgets and wealth by asset class. Data is saved to the user's own Google Sheet; a demo mode works without signing in. Similar to money manager and net worth tracker apps.">

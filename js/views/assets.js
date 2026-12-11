@@ -1,4 +1,4 @@
-import { nav, goBack, setLayer } from '../nav.js';
+import { nav, goBack, setLayer, replaceRoute } from '../nav.js';
 import * as T from '../types.js';
 // Holdings: add / edit / buy / sell / repayments, and the Assets tab list.
 import * as S from '../store.js';
@@ -379,7 +379,7 @@ export function renderAssets(el, cls) {
     setLayer('as-sel', state.sel.size > 0, () => { state.sel.clear(); renderAssets(el); });
     setLayer('as-search', state.search || !!state.q, () => { const h = document.querySelector('[data-hsx]'); h ? h.click() : (state.search = false, state.q = '', renderAssets(el)); });
   });
-  if (cls) { state.cls = new Set([cls]); state.view = 'grid'; state.open.add(cls); history.replaceState(null, '', '#/wealth'); }
+  if (cls) { state.cls = new Set([cls]); state.view = 'grid'; state.open.add(cls); replaceRoute('#/wealth'); }
   const list = S.all('Assets');
   const active = list.filter(a => a.status !== 'closed'), closed = list.filter(a => a.status === 'closed');
   const classes = [...new Set(active.map(a => a.category))];

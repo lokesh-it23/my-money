@@ -898,3 +898,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } body { overflow
   .bottom-nav, .fab-main, .fab-list, .fab-dim { display: none !important; }
   .toast-wrap, .toast { bottom: 1.5rem; }
 }
+.top .logo { flex: none; } .top .logo svg { flex: none; }
+.top-prof { flex: 0 1 auto; }
+.donut text.donut-t.sm { font-size: 10px; font-weight: 600; }

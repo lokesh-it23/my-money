@@ -9,7 +9,9 @@ const ui = { tab: 'assets', aMode: 'broker', update: true, broker: 'Zerodha', de
 
 const TILE = { Zerodha: ['#387ed1', 'Z'], Groww: ['#00d09c', 'G'], INDmoney: ['#000', 'IN'], Upstox: ['#6b2fa0', 'U'], 'ICICI Direct': ['#f37021', 'I'], CDSL: ['#0b4ea2', 'C'], 'Angel One': ['#e63946', 'A'],
   '5paisa': ['#0072bc', '5p'], Kuvera: ['#7b2ff7', 'K'], 'CAMS / KFintech': ['#1a6e8e', 'CAS'], Dhan: ['#d38c02', 'd'], 'Kotak Neo': ['#ed232a', 'K'], 'HDFC Securities': ['#004c8f', 'H'], Vested: ['#1abc9c', 'V'], 'Interactive Brokers': ['#d81b1b', 'IB'], 'Other / generic': ['#55514b', '•'],
-  'HDFC Bank': ['#004c8f', 'HDFC'], SBI: ['#22409a', 'SBI'], 'ICICI Bank': ['#f37021', 'ICICI'], 'Axis Bank': ['#97144d', 'AXIS'], 'Kotak Mahindra Bank': ['#ed232a', 'KOTAK'], 'IDFC FIRST Bank': ['#9c1d26', 'IDFC'], 'Punjab National Bank': ['#a01c2c', 'PNB'], 'Yes Bank': ['#0055a5', 'YES'] };
+  'HDFC Bank': ['#004c8f', 'HDFC'], SBI: ['#22409a', 'SBI'], 'ICICI Bank': ['#f37021', 'ICICI'], 'Axis Bank': ['#97144d', 'AXIS'], 'Kotak Mahindra Bank': ['#ed232a', 'KOTAK'], 'IDFC FIRST Bank': ['#9c1d26', 'IDFC'], 'Punjab National Bank': ['#a01c2c', 'PNB'], 'Yes Bank': ['#0055a5', 'YES'],
+  'IndusInd Bank': ['#8b1d2c', 'IIB'], 'Federal Bank': ['#00539c', 'FED'], 'Bank of Baroda': ['#f26522', 'BOB'], 'Canara Bank': ['#00a0e3', 'CAN'], 'Union Bank of India': ['#d71f26', 'UBI'],
+  'Bank of India': ['#ef7f1a', 'BOI'], 'Indian Bank': ['#1f3f8f', 'IB'], 'AU Small Finance Bank': ['#ec6608', 'AU'], 'RBL Bank': ['#1c2c64', 'RBL'], 'IDBI Bank': ['#00836c', 'IDBI'], 'Credit card statement': ['#334155', 'CC'] };
 const tile = n => { const [c, t] = TILE[n] || ['#55514b', n.slice(0, 1)]; return `<span class="brand-tile" style="background:${c}">${esc(t)}</span>`; };
 // Where to get the file — exact menu paths from each broker's own help pages. [steps, tip]
 const BROKERS = {
@@ -39,6 +41,17 @@ const BANKS = {
   'IDFC FIRST Bank': 'Accounts → Statement → Download (Excel).',
   'Punjab National Bank': 'Accounts → Account statement → Download (Excel).',
   'Yes Bank': 'Accounts → Statement → Download (Excel/CSV).',
+  'IndusInd Bank': 'Net banking → Accounts → Account statement → Download (Excel).',
+  'Federal Bank': 'FedNet → Accounts → Statement → Download (Excel/CSV).',
+  'Bank of Baroda': 'bob World → Accounts → Statement → Download (Excel).',
+  'Canara Bank': 'Net banking → Accounts → Account statement → Download (Excel).',
+  'Union Bank of India': 'Vyom / net banking → Accounts → Statement → Download (Excel).',
+  'Bank of India': 'Star Connect → Accounts → Statement → Download (Excel).',
+  'Indian Bank': 'IndOASIS / net banking → Accounts → Statement → Download (Excel).',
+  'AU Small Finance Bank': 'AU 0101 → Accounts → Statement → Download (Excel).',
+  'RBL Bank': 'Net banking → Accounts → Statement → Download (Excel).',
+  'IDBI Bank': 'Net banking → Accounts → Statement → Download (Excel).',
+  'Credit card statement': 'Your card\'s net banking / app → Statement → choose month → Download as Excel or CSV (PDF can\'t be read yet). Spends become expenses; payments become income — or mark them as transfers.',
   'Other / generic': 'Any CSV or Excel statement with a date column and either amount or debit/credit columns.',
 };
 // Default class for template rows without a class column → [category, asset_type]
@@ -131,19 +144,7 @@ function parseAssets(rows, defCls) {
     const known = Object.entries(C_TYPES()).find(([, ts]) => ts.includes(tv));
     if (known) { cat = cv && C_TYPES()[cv]?.includes(tv) ? cv : known[0]; type = tv; }
     else if (DEF_CLASS[cv] || DEF_CLASS[tv]) [cat, type] = DEF_CLASS[cv] || DEF_CLASS[tv];
-    else if ((/bees$|etf\b/i.test(name) || /^etf$/i.test(hint)) && !/\bfund\b/i.test(name))      // exchange-traded funds (GOLDBEES, ITBEES, NIFTYBEES…)
-      [cat, type] = /gold|silv/i.test(name) ? ['Commodities', 'Digital (ETF / SGB / MF)'] : /liquid|gilt|bond|bharat bond/i.test(name) ? ['Debt', 'ETF'] : ['Equity', 'ETF'];
-    else if (/^INF/i.test(isin) || fundFile || /fund|scheme|growth|direct plan|idcw/i.test(name)) {
-      const t = name + ' ' + hint;
-      if (/liquid|overnight|money market/i.test(t)) [cat, type] = ['Debt', 'Liquid Fund'];
-      else if (/^debt|gilt|debt|bond|corporate|duration|credit risk|banking (&|and) psu|psu/i.test(t)) [cat, type] = ['Debt', 'Debt Mutual Fund'];
-      else if (/arbitrage/i.test(t)) [cat, type] = ['Equity', 'Arbitrage Fund'];
-      else if (/hybrid|balanced|asset allocation|multi asset|equity savings/i.test(t)) [cat, type] = ['Equity', 'Hybrid Mutual Fund'];
-      else if (/gold|silver/i.test(t)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
-      else [cat, type] = ['Equity', 'Equity Mutual Fund'];
-    } else if (/^INE/i.test(isin)) [cat, type] = /bees|etf/i.test(name) ? ['Equity', 'ETF'] : ['Equity', 'Direct Stock'];
-    else if (!isin && /(gold|silver)(bees|etf|case|iete)|gold.*etf|silver.*etf/i.test(name)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
-    else if (!isin && /bees$|etf$/i.test(name)) [cat, type] = ['Equity', 'ETF'];
+    else [cat, type] = guessClass(name, isin, hint, fundFile, [cat, type]);
     out.push({ name, category: cat, asset_type: type, units: qty || '', avg_price: avg || (qty && inv ? inv / qty : ''), invested: Math.round(inv * 100) / 100, current_value: Math.round(cur * 100) / 100,
       last_price: ltp || '', currency: c.ccy >= 0 && String(r[c.ccy]).trim() ? String(r[c.ccy]).trim().toUpperCase() : 'INR', bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
       interest_rate: c.rate >= 0 ? num(r[c.rate]) || '' : '', maturity_date: c.mat >= 0 ? toIsoDate(r[c.mat]) : '', notes: c.notes >= 0 ? String(r[c.notes]).trim() : '',
@@ -151,11 +152,94 @@ function parseAssets(rows, defCls) {
   }
   return { rows: out, header: rows[hi] };
 }
+/** Asset class & type from the name / ISIN / the broker's own type column. ETFs like GOLDBEES and SILVERBEES go to Commodities. */
+function guessClass(name, isin = '', hint = '', fundFile = false, dflt = ['Equity', 'Direct Stock']) {
+  if ((/bees$|etf\b/i.test(name) || /^etf$/i.test(hint)) && !/\bfund\b/i.test(name))      // exchange-traded funds (GOLDBEES, ITBEES, NIFTYBEES…)
+      return /gold|silv/i.test(name) ? ['Commodities', 'Digital (ETF / SGB / MF)'] : /liquid|gilt|bond|bharat bond/i.test(name) ? ['Debt', 'ETF'] : ['Equity', 'ETF'];
+    else if (/^INF/i.test(isin) || fundFile || /fund|scheme|growth|direct plan|idcw/i.test(name)) {
+    const t = name + ' ' + hint;
+      if (/liquid|overnight|money market/i.test(t)) return ['Debt', 'Liquid Fund'];
+      else if (/^debt|gilt|debt|bond|corporate|duration|credit risk|banking (&|and) psu|psu/i.test(t)) return ['Debt', 'Debt Mutual Fund'];
+      else if (/arbitrage/i.test(t)) return ['Equity', 'Arbitrage Fund'];
+      else if (/hybrid|balanced|asset allocation|multi asset|equity savings/i.test(t)) return ['Equity', 'Hybrid Mutual Fund'];
+      else if (/gold|silver/i.test(t)) return ['Commodities', 'Digital (ETF / SGB / MF)'];
+      else return ['Equity', 'Equity Mutual Fund'];
+  } else if (/^INE/i.test(isin)) return /bees|etf/i.test(name) ? ['Equity', 'ETF'] : ['Equity', 'Direct Stock'];
+    else if (!isin && /(gold|silver)(bees|etf|case|iete)|gold.*etf|silver.*etf/i.test(name)) return ['Commodities', 'Digital (ETF / SGB / MF)'];
+    else if (!isin && /bees$|etf$/i.test(name)) return ['Equity', 'ETF'];
+  return dflt;
+}
 let _types = null; const C_TYPES = () => (_types ||= JSON.parse(JSON.stringify(window.__ASSET_TYPES || {})));
+
+const TRADEBOOK = [['console.zerodha.com → Reports → Tradebook', 'Segment: Equity for stocks & ETFs (choose Mutual funds for Coin)', 'Pick the date range → Download → CSV or XLSX'], 'Long history? Download one year at a time and import each file — trades already in Finora are skipped.'];
+
+// ── Trade history (tradebook) ───────────────────────────────────────
+function parseTrades(rows) {
+  const keys = [['trade date', 'date', 'order execution time', 'transaction date', 'trade_date'], ['trade type', 'type', 'buy sell', 'transaction type', 'side', 'action', 'order type'], ['quantity', 'qty', 'units', 'shares'],
+    ['price', 'nav', 'trade price', 'rate', 'average price'], ['symbol', 'tradingsymbol', 'scheme name', 'scheme', 'fund name', 'instrument', 'stock name', 'security name', 'name', 'scrip']];
+  const hi = findHeader(rows, keys); if (hi < 0) throw new Error('Couldn\'t find trade columns. A tradebook needs date, buy/sell, quantity and price.');
+  const hs = rows[hi].map(norm);
+  const c = { date: pick(hs, ...keys[0]), side: pick(hs, ...keys[1]), qty: pick(hs, ...keys[2]), price: pick(hs, ...keys[3]), name: pick(hs, ...keys[4]), isin: pick(hs, 'isin'), amt: pick(hs, 'amount', 'value', 'trade value'),
+    id: pick(hs, 'trade id', 'trade_id', 'order id'), seg: pick(hs, 'segment', 'instrument type', 'series') };
+  if (c.date < 0 || c.qty < 0 || c.name < 0 || c.side < 0) throw new Error('Need date, buy/sell, quantity and name columns.');
+  const out = [];
+  for (const r of rows.slice(hi + 1)) {
+    const name = String(r[c.name] ?? '').trim().replace(/-(E|BE|BZ|SM|ST|IV|GB)$/, ''), side = String(r[c.side] ?? '').trim().toLowerCase();
+    if (!name || /^total/i.test(name)) continue;
+    const kind = /^(b|buy|purchase|sip|bought|switch in|subscription)/.test(side) ? 'buy' : /^(s|sell|sold|redemption|redeem|switch out)/.test(side) ? 'sell' : null; if (!kind) continue;
+    const q = Math.abs(num(r[c.qty])); let p = c.price >= 0 ? num(r[c.price]) : 0; const amt = c.amt >= 0 ? Math.abs(num(r[c.amt])) : 0; if (!p && amt && q) p = amt / q;
+    const date = toIsoDate(r[c.date]); if (!q || !p || !date) continue;
+    out.push({ name, isin: c.isin >= 0 && /^IN[EF]/i.test(String(r[c.isin])) ? String(r[c.isin]).trim().toUpperCase() : '', kind, units: q, price: p, date, tid: c.id >= 0 ? String(r[c.id] ?? '').trim() : '', seg: c.seg >= 0 ? String(r[c.seg] ?? '') : '' });
+  }
+  return out;
+}
+/** Groups trades by holding and works out what will change. */
+function planTrades(trades) {
+  const live = S.all('Assets').filter(a => a.status !== 'closed' || true), groups = new Map();
+  for (const t of trades) { const k = t.isin || normName(t.name); if (!groups.has(k)) groups.set(k, { name: t.name, isin: t.isin, seg: t.seg, trades: [] }); groups.get(k).trades.push(t); }
+  return [...groups.values()].map(g => {
+    g.trades.sort((x, y) => x.date.localeCompare(y.date));
+    const a = findExisting({ name: g.name, isin: g.isin, category: guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg))[0] }, live);
+    const have = a ? S.all('Trades').filter(t => t.asset_id === a.id) : [];
+    const key = t => `${t.date}|${t.kind}|${Math.round(Number(t.units) * 1e4)}|${Math.round(Number(t.price) * 100)}`;
+    const seen = new Set(have.filter(t => t.note !== 'Opening position').map(key));
+    const fresh = g.trades.filter(t => !seen.has(key(t)));
+    const net = g.trades.reduce((s2, t) => s2 + (t.kind === 'buy' ? t.units : -t.units), 0);
+    return { ...g, _on: fresh.length > 0, asset: a?.id || '', fresh, skipped: g.trades.length - fresh.length, net, from: g.trades[0].date, to: g.trades.at(-1).date };
+  });
+}
+/** Rebuilds a holding from its trades (average-cost method), keeping any units bought before the tradebook starts as an opening position. */
+function rebuildFromTrades(assetId, target) {
+  const a = S.get('Assets', assetId); if (!a) return;
+  S.all('Trades').filter(t => t.asset_id === assetId && t.note === 'Opening position').forEach(t => S.remove('Trades', t.id));
+  const list = S.all('Trades').filter(t => t.asset_id === assetId && (t.kind === 'buy' || t.kind === 'sell')).sort((x, y) => (x.date + (x.kind === 'buy' ? 0 : 1)).localeCompare(y.date + (y.kind === 'buy' ? 0 : 1)));
+  let units = 0, inv = 0, real = 0;
+  const unitsT = list.reduce((s2, t) => s2 + (t.kind === 'buy' ? 1 : -1) * (Number(t.units) || 0), 0);
+  // Units held before the first trade in the file (bought earlier than the tradebook covers).
+  const gap = target && Number(target.units) > unitsT + 1e-6 ? Number(target.units) - unitsT : 0;
+  if (gap > 0 && list.length) {
+    const invT = (() => { let u = 0, i = 0; for (const t of list) { const q = Number(t.units) || 0; if (t.kind === 'buy') { u += q; i += q * Number(t.price); } else if (u > 0) { i -= q * i / u; u -= q; } } return i; })();
+    const p0 = Math.max(0, (Number(target.invested) || 0) - invT) / gap || Number(target.avg_price) || list[0].price;
+    const d0 = new Date(list[0].date); d0.setDate(d0.getDate() - 1);
+    S.add('Trades', { asset_id: assetId, date: d0.toISOString().slice(0, 10), kind: 'buy', units: Math.round(gap * 1e4) / 1e4, price: p0, amount: Math.round(gap * p0 * 100) / 100, account_id: '', note: 'Opening position' });
+    list.unshift({ kind: 'buy', units: gap, price: p0 });
+  }
+  for (const t of list) {
+    const q = Number(t.units) || 0, p = Number(t.price) || (q ? Number(t.amount) / q : 0);
+    if (t.kind === 'buy') { units += q; inv += q * p; }
+    else { const avg = units ? inv / units : 0, cost = Math.min(q, units) * avg, gain = q * p - cost; units = Math.max(0, units - q); inv = Math.max(0, inv - cost); real += gain;
+      if (t.id && (Math.abs((Number(t.cost) || 0) - cost) > 0.01)) S.update('Trades', t.id, { cost: Math.round(cost * 100) / 100, gain: Math.round(gain * 100) / 100 }); }
+  }
+  const divs = S.all('Trades').filter(t => t.asset_id === assetId && t.kind === 'dividend').reduce((s2, t) => s2 + (Number(t.amount) || 0), 0);
+  const px = Number(a.last_price) || (Number(a.units) ? Number(a.current_value) / Number(a.units) : 0) || list.at(-1)?.price || 0;
+  const first = list.find(t => t.date)?.date;
+  S.update('Assets', assetId, { units: Math.round(units * 1e4) / 1e4, invested: Math.round(inv * 100) / 100, avg_price: units ? inv / units : 0, current_value: Math.round(units * px * 100) / 100,
+    realized_gain: Math.round((real + divs) * 100) / 100, status: units > 1e-6 ? 'active' : 'closed', ...(first && (!a.bought_on || first < a.bought_on) ? { bought_on: first } : {}) });
+}
 
 // ── Transaction parsing ─────────────────────────────────────────────
 function parseTx(rows) {
-  const keys = [['date', 'txn date', 'transaction date', 'value date', 'tran date', 'posting date'], ['narration', 'description', 'details', 'remarks', 'particulars', 'transaction details'],
+  const keys = [['date', 'txn date', 'transaction date', 'value date', 'tran date', 'posting date'], ['narration', 'description', 'details', 'remarks', 'particulars', 'transaction details', 'transaction remarks', 'transaction description', 'merchant'],
     ['debit', 'withdrawal', 'withdrawal amt', 'withdrawal amount', 'dr', 'debit amount'], ['credit', 'deposit', 'deposit amt', 'deposit amount', 'cr', 'credit amount'], ['amount', 'amount inr', 'transaction amount'], ['balance', 'closing balance']];
   const hi = findHeader(rows, keys); if (hi < 0) throw new Error('Couldn\'t find a date column and an amount (or debit/credit) column.');
   const hs = rows[hi].map(norm);
@@ -165,7 +249,9 @@ function parseTx(rows) {
   const accByName = n => S.all('Accounts').find(a => a.name.toLowerCase() === String(n || '').trim().toLowerCase())?.id || '';
   return rows.slice(hi + 1).map(r => {
     let amount, type = c.type >= 0 ? String(r[c.type]).trim() : '';
-    if (c.amt >= 0) { amount = num(r[c.amt]); if (/^(dr|debit|d)$/i.test(type)) amount = -Math.abs(amount); else if (/^(cr|credit|c)$/i.test(type)) amount = Math.abs(amount); }
+    if (c.amt >= 0) { const raw = String(r[c.amt] ?? ''); amount = num(raw.replace(/\s*(dr|cr)\.?$/i, ''));
+      if (/^(dr|debit|d)$/i.test(type) || /dr\.?$/i.test(raw.trim())) amount = -Math.abs(amount); else if (/^(cr|credit|c)$/i.test(type) || /cr\.?$/i.test(raw.trim())) amount = Math.abs(amount);
+      else if (c.debit < 0 && c.credit < 0 && c.type < 0 && amount > 0 && /card|credit/i.test(hs.join(' '))) amount = -amount; }   // card statements: plain amounts are spends
     else amount = num(r[c.credit]) - num(r[c.debit]);
     if (!['Expense', 'Income', 'Transfer'].includes(type)) type = amount < 0 ? 'Expense' : 'Income';
     return { date: toIsoDate(r[c.date]), type, category: c.cat >= 0 ? String(r[c.cat]).trim() : '', description: c.desc >= 0 ? String(r[c.desc]).trim().replace(/\s+/g, ' ') : '', amount: Math.abs(amount),
@@ -178,7 +264,7 @@ const log = () => S.settingJSON('import_log', []);
 function addLog(kind, file, n) { const l = [{ kind, file, n, at: new Date().toISOString() }, ...log()].slice(0, 20); S.setSetting('import_log', JSON.stringify(l)); }
 
 export async function render(root) {
-  const qs = new URLSearchParams(location.hash.split('?')[1] || ''); if (qs.get('tab') === 'tx' && !ui._qs) { ui.tab = 'tx'; ui.acc = qs.get('acc') || ''; ui._qs = true; }
+  const qs = new URLSearchParams(location.search); if (qs.get('tab') === 'tx' && !ui._qs) { ui.tab = 'tx'; ui.acc = qs.get('acc') || ''; ui._qs = true; }
   window.__ASSET_TYPES ||= (await import('../schema.js')).ASSET_TYPES;
   const seg = (items, cur, attr, cls = '') => `<div class="wseg ${cls}">${items.map(([k, l]) => `<button data-${attr}="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const picker = (id, list, cur) => `<div class="row" style="gap:.5rem"><span class="small" style="font-weight:500">${id === 'broker' ? 'Broker' : 'Bank'}</span><button class="brand-pick" data-pick="${id}" aria-label="Change ${id} (currently ${esc(cur)})">${tile(cur)}<span>${esc(cur)}</span>${icon('chev', 'icon-svg i14 muted')}</button></div>`;
@@ -186,9 +272,14 @@ export async function render(root) {
   const P = ui.preview;
   let body;
   if (ui.tab === 'assets') {
-    body = `${ui.update ? '<div class="inote"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
+    if (ui.aMode === 'trades') body = `<div class="inote plain"><b>Trade history:</b> every buy and sell from your broker's tradebook becomes a trade on the holding, with its own date and price — so returns, XIRR and history are exact. Holdings you already have are matched by ISIN or name; a single “opening position” from an earlier holdings import is replaced.</div>
+      <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Holdings'], ['trades', 'Trade history'], ['standard', 'Standard']], ui.aMode, 'am')}</div>
+      <section class="icard"><b>Upload tradebook</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 5,000 trades')}</div>
+        <p class="xs muted" style="margin:0 0 .875rem">Needs a date, buy/sell, quantity and price column (Zerodha, Groww, Upstox, Angel One, Dhan, Coin and CAS exports all have them).</p>
+        <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get the tradebook from Zerodha?</summary>${guide(TRADEBOOK)}</details></section>`;
+    else body = `${ui.update ? '<div class="inote"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
         : '<div class="inote plain"><b>Append mode:</b> every row is added as a new asset, even if one with the same name already exists.</div>'}
-      <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Import from Broker'], ['standard', 'Standard Import']], ui.aMode, 'am')}</div>
+      <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Holdings'], ['trades', 'Trade history'], ['standard', 'Standard']], ui.aMode, 'am')}</div>
       <div style="margin-bottom:1rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber')}</div>
       ${ui.aMode === 'broker' ? `<section class="icard"><b>Upload holdings file</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 500 rows')}</div>
           <p class="xs muted" style="margin:0 0 .875rem">We work out the columns from the file, so most brokers and platforms work.</p>
@@ -247,6 +338,7 @@ export async function render(root) {
 
 function counts(root) {
   const P = ui.preview; if (!P) return; const on = P.rows.filter(r => r._on).length, upd = P.rows.filter(r => r._on && r._match).length;
+  if (P.kind === 'trades') { const nT = P.rows.filter(r => r._on).reduce((s2, r) => s2 + r.fresh.length, 0), b = root.querySelector('[data-import]'); if (b) { b.disabled = !nT; b.textContent = `Import ${nT} trade${nT === 1 ? '' : 's'}`; } const all = root.querySelector('[data-all]'); if (all) all.checked = on === P.rows.length; return; }
   const b = root.querySelector('[data-import]'); if (b) { b.disabled = !on; b.textContent = P.kind === 'assets' ? `Import ${on} holding${on === 1 ? '' : 's'}` : `Import ${on} entr${on === 1 ? 'y' : 'ies'}`; }
   const all = root.querySelector('[data-all]'); if (all) all.checked = on === P.rows.length;
   const sum = root.querySelector('[data-sum]'); if (sum && P.kind === 'assets') sum.textContent = `${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.`;
@@ -278,7 +370,10 @@ function findExisting(r, live) {
   if (r.isin) { const a = live.find(x => x.isin && x.isin.toUpperCase() === r.isin); if (a) return a; }
   const t = tokens(r.name); if (!t.length) return null;
   const sym = r.name.toUpperCase();
-  return live.find(a => normName(a.name) === t.join(' ')) || live.find(a => a.ticker && a.ticker.toUpperCase().replace(/^.*:/, '').replace(/\.(NS|BO)$/, '') === sym)
+  const initials = n => tokens(n).map(w => w[0]).join('');
+  return live.find(a => normName(a.name) === t.join(' '))
+    || (t.length === 1 && t[0].length >= 3 ? live.find(a => initials(a.name) === t[0] && tokens(a.name).length >= 3) : null)           // TSMC ↔ Taiwan Semiconductor Manufacturing Company
+    || (live.find(a => { const u = tokens(a.name); return u.length === 1 && u[0].length >= 3 && initials(r.name) === u[0] && t.length >= 3; })) || live.find(a => a.ticker && a.ticker.toUpperCase().replace(/^.*:/, '').replace(/\.(NS|BO)$/, '') === sym)
     || live.find(a => { const u = tokens(a.name); if (u.length < 2 || t.length < 2) return false; const [s1, s2] = u.length <= t.length ? [u, t] : [t, u]; return s1.every(w => s2.includes(w)) && a.category === r.category; }) || null;
 }
 async function handle(file, go) {
@@ -286,7 +381,13 @@ async function handle(file, go) {
   try {
     const sheets = await readSheets(file);
     if (!sheets.length) throw new Error('That file is empty.');
-    if (ui.tab === 'assets') {
+    if (ui.tab === 'assets' && ui.aMode === 'trades') {
+      let trades = [], errs = [];
+      for (const sh of sheets) { try { trades.push(...parseTrades(sh.rows)); } catch (e) { errs.push(e.message); } }
+      if (!trades.length) throw new Error(errs[0] || 'No buy or sell trades found in that file.');
+      if (trades.length > 5000) throw new Error('That file has more than 5,000 trades. Import one year at a time.');
+      ui.preview = { kind: 'trades', file: file.name, rows: planTrades(trades), n: trades.length };
+    } else if (ui.tab === 'assets') {
       let list = [], errs = [];
       for (const sh of sheets) { try { list.push(...parseAssets(sh.rows, ui.aMode === 'standard' ? ui.defCls : 'Stocks & Equity').rows.map(r => ({ ...r, _sheet: sheets.length > 1 ? sh.name : '' }))); } catch (e) { errs.push(e.message); } }
       // Zerodha's file has Equity, Mutual Funds AND a Combined sheet — keep each holding once.
@@ -313,6 +414,16 @@ async function handle(file, go) {
 
 function previewHtml(P) {
   const on = P.rows.filter(r => r._on).length;
+  if (P.kind === 'trades') {
+    const nT = P.rows.filter(r => r._on).reduce((s2, r) => s2 + r.fresh.length, 0);
+    return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+      <p class="small muted" style="margin:.25rem 0 .75rem">${P.n} trades in ${P.rows.length} holding${P.rows.length === 1 ? '' : 's'}. Untick any you don't want.</p>
+      <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Holding</span><span>Trades</span></div>
+      ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''} ${r.fresh.length ? '' : 'disabled'}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.asset ? S.get('Assets', r.asset)?.name || r.name : r.name)}</span>
+        <span class="xs muted">${new Date(r.from).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} – ${new Date(r.to).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} · ${r.asset ? '<b style="color:var(--amber)">adds to your holding</b>' : 'new holding'}${r.skipped ? ` · ${r.skipped} already in Finora` : ''}</span></span>
+        <span class="small" style="text-align:right"><b>${r.fresh.length}</b><span class="xs muted" style="display:block">${r.fresh.filter(t => t.kind === 'buy').length} buy · ${r.fresh.filter(t => t.kind === 'sell').length} sell</span></span></label>`).join('')}</div>
+      <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${nT ? '' : 'disabled'}>Import ${nT} trade${nT === 1 ? '' : 's'}</button></div></section>`;
+  }
   if (P.kind === 'assets') {
     const upd = P.rows.filter(r => r._on && r._match).length;
     return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
@@ -333,6 +444,21 @@ function previewHtml(P) {
 
 function doImport(go) {
   const P = ui.preview, list = P.rows.filter(r => r._on);
+  if (P.kind === 'trades') {
+    let n = 0, made = 0;
+    S.bulk(() => {
+      for (const g of list) {
+        let id = g.asset, target = null;
+        if (id) { const a = S.get('Assets', id); target = { units: a.units, invested: a.invested, avg_price: a.avg_price }; if (!a.isin && g.isin) S.update('Assets', id, { isin: g.isin }); }
+        else { const [category, asset_type] = guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg));
+          id = S.add('Assets', { name: g.name, isin: g.isin, category, asset_type, units: 0, invested: 0, current_value: 0, currency: 'INR', geography: 'India', status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: g.from }).id; made++; }
+        for (const t of g.fresh) { S.add('Trades', { asset_id: id, date: t.date, kind: t.kind, units: t.units, price: t.price, amount: Math.round(t.units * t.price * 100) / 100, account_id: '', note: 'Imported from tradebook' }); n++; }
+        rebuildFromTrades(id, target);
+      }
+    });
+    addLog('assets', P.file, n); toast(`${n} trades imported${made ? ` · ${made} new holding${made === 1 ? '' : 's'}` : ''} · saving to your sheet`);
+    ui.preview = null; return go();
+  }
   if (P.kind === 'assets') {
     let added = 0, updated = 0; const trades = [];
     S.bulk(() => {

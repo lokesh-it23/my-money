@@ -18,7 +18,8 @@ export const isConfigured = () => !!GOOGLE_CLIENT_ID;
 
 // Sign-in uses Google's redirect flow: the app page itself goes to Google and comes straight back,
 // so an installed app never opens a separate Chrome window. Tokens last about an hour and are kept on this device.
-const redirectUri = () => location.origin + location.pathname;
+// Always come back to the app's home address (Google only accepts the exact address registered for the app).
+const redirectUri = () => location.origin + (window.__BASE || location.pathname);
 function savedToken() {
   try {
     const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
@@ -31,7 +32,7 @@ function savedToken() {
 export function signIn(interactive = true, { silent = false } = {}) {
   const state = Math.random().toString(36).slice(2);
   sessionStorage.setItem('mm_oauth_state', state);
-  sessionStorage.setItem('mm_oauth_return', location.hash || '#/');
+  sessionStorage.setItem('mm_oauth_return', '#/' + location.pathname.slice((window.__BASE || '/').length) + location.search);
   const p = new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, redirect_uri: redirectUri(), response_type: 'token', scope: SCOPES,
     include_granted_scopes: 'true', state });
   if (user?.email) p.set('login_hint', user.email);
@@ -48,7 +49,7 @@ export function handleRedirect() {
   const expected = sessionStorage.getItem('mm_oauth_state');
   const back = sessionStorage.getItem('mm_oauth_return') || '#/';
   sessionStorage.removeItem('mm_oauth_state');
-  history.replaceState(null, '', location.pathname + back);
+  history.replaceState(null, '', (window.__BASE || location.pathname) + String(back).replace(/^#?\/?/, ''));
   if (!expected || p.get('state') !== expected) return { error: 'Sign-in could not be verified. Please try again.' };
   if (p.get('error')) return { error: p.get('error'), needsPrompt: ['interaction_required', 'login_required', 'consent_required', 'account_selection_required'].includes(p.get('error')) };
   token = { access_token: p.get('access_token'), expires_at: Date.now() + Number(p.get('expires_in') || 3600) * 1000 };

@@ -48,7 +48,7 @@ export async function switchTo(id, app) {
   document.querySelectorAll('.sheet-wrap.open [data-close]').forEach(b => b.click());   // close the switcher / forms
   toast(`Switching to ${p?.name || 'profile'}…`);
   try { await S.switchProfile(id); } catch (e) { toast(e.message, 'err'); }
-  if (location.hash && location.hash !== '#/') history.replaceState(history.state, '', location.pathname + location.search);
+  const { nav } = await import('../nav.js'); nav('#/', { replace: true });
   app.rerender(); toast(`${p?.emoji || ''} ${p?.name || 'Profile'} ready`);
 }
 

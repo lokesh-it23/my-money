@@ -1,4 +1,4 @@
-import { nav } from '../nav.js';
+import { nav, replaceRoute } from '../nav.js';
 // Wealth: Assets · Liabilities · Insights · Allocation (asset / geography / SIP plan) · Snapshots
 import * as S from '../store.js';
 import * as C from '../calc.js';
@@ -17,8 +17,8 @@ export function render(root, { query, sub, id }) {
   if (sub === 'loan') return renderLoanPage(root, id);
   let tab = query.get('tab') || 'assets';
   if (tab === 'snapshots') { tab = 'insights'; query.set('view', 'snapshots'); }
-  if (query.get('new') === 'asset') { history.replaceState(null, '', '#/wealth'); setTimeout(() => openAddPicker('asset'), 50); }
-  if (query.get('new') === 'liability') { history.replaceState(null, '', '#/wealth?tab=liabilities'); setTimeout(() => openAddPicker('liability'), 50); }
+  if (query.get('new') === 'asset') { replaceRoute('#/wealth'); setTimeout(() => openAddPicker('asset'), 50); }
+  if (query.get('new') === 'liability') { replaceRoute('#/wealth?tab=liabilities'); setTimeout(() => openAddPicker('liability'), 50); }
   const nAssets = S.all('Assets').filter(a => a.status !== 'closed').length;
   const HEAD = { assets: ['Assets', `${nAssets} asset${nAssets === 1 ? '' : 's'}`], liabilities: ['Liabilities', 'Track your debts'], insights: ['Insights', 'Gains, asset classes and biggest holdings'], allocation: ['Allocation', 'Asset allocation & rebalancing'] }[tab] || ['Wealth', ''];
   root.innerHTML = `<div class="pg-head"><div style="min-width:0"><h1>${HEAD[0]}</h1><p class="page-sub">${esc(HEAD[1])}</p></div><div class="pg-act" id="wact"></div></div>
@@ -318,9 +318,9 @@ function snapshots(el) {
     <div class="grid2"><div><span class="label">Assets</span><p class="pos" style="font-weight:600">${inr(w.assets)}</p></div><div><span class="label">Liabilities</span><p class="neg" style="font-weight:600">${inr(w.liabilities)}</p></div></div>
     ${!snaps.length ? `<div style="border-top:1px solid var(--line);margin-top:1rem;padding-top:1rem"><p class="small">Snapshots record your net worth at a point in time so you can track growth over months.</p>
       <button class="btn full" data-snap>Take your first snapshot</button><button class="btn ghost full" data-past>Add past entry</button><p class="hint">Tracked your net worth somewhere else before this? Add those months as past entries so your chart starts with real history.</p></div>` : ''}</section>
-  ${snaps.length ? `<section class="card"><h3>${{ net_worth: 'Net worth', total_assets: 'Assets', total_liabilities: 'Liabilities' }[metric]} history</h3><p class="xs muted">Values in ₹ INR</p>${pts.length > 1 ? lineChart(pts, { color: metric === 'total_liabilities' ? 'var(--neg)' : 'var(--brand)' }) : '<p class="muted small">Take one more snapshot to see the chart.</p>'}</section>` : ''}
+  ${snaps.length ? `<section class="card"><h3>${{ net_worth: 'Net worth', total_assets: 'Assets', total_liabilities: 'Liabilities' }[metric]} history</h3><p class="xs muted">Values in ₹ INR</p>${pts.length > 1 ? lineChart(pts, { color: metric === 'total_liabilities' ? 'var(--neg)' : metric === 'net_worth' && pts.at(-1).value < 0 ? 'var(--neg)' : 'var(--brand)', zero: metric === 'net_worth' && pts.some(p => p.value < 0) }) : '<p class="muted small">Take one more snapshot to see the chart.</p>'}</section>` : ''}
   ${st ? `<div class="stack"><div class="stat"><span class="label">Growth</span><b class="${st.growth >= 0 ? 'pos' : 'neg'}">${inr(st.growth, { sign: true })}</b><span class="xs muted">${pct(st.growthPct, 1)} total</span></div>
-    <div class="stat"><span class="label">Best month</span><b class="pos">${inr(st.best.d, { sign: true })}</b><span class="xs muted">${new Date(st.best.date).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span></div>
+    <div class="stat"><span class="label">Best month</span><b class="${st.best.d >= 0 ? 'pos' : 'neg'}">${inr(st.best.d, { sign: true })}</b><span class="xs muted">${new Date(st.best.date).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span></div>
     <div class="stat"><span class="label">Avg / snapshot</span><b>${inr(st.avg, { sign: true })}</b><span class="xs muted">${snaps.length} snapshots total</span></div></div>` : ''}
   ${snaps.length ? `<section class="card p0" style="margin-top:.75rem"><div style="padding:1rem 1rem .25rem"><h3>Snapshot history</h3><p class="xs muted">Tap a snapshot to view recorded line items</p></div>
     ${rev.map((sn, i) => { const op = snapUI.open === sn.id, br = parseBr(sn);

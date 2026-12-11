@@ -172,7 +172,17 @@ function donutFocus(box, k) {
   box.querySelectorAll('[data-k]').forEach(n => n.classList.toggle('on', n.dataset.k === k));
   const svg = box.querySelector('svg.donut'); if (!svg) return;   // a plain bar + legend (e.g. target allocation) only fades
   const [t1, t2] = svg.querySelectorAll('text'), arc = k && svg.querySelector(`.arc[data-k="${CSS.escape(k)}"]`);
-  t1.textContent = arc ? arc.dataset.c1 : t1.dataset.def; t2.textContent = arc ? arc.dataset.c2 : t2.dataset.def;
+  t2.textContent = arc ? arc.dataset.c2 : t2.dataset.def;
+  t1.classList.remove('sm'); t1.removeAttribute('y'); t1.setAttribute('y', 78); t2.setAttribute('y', 96);
+  if (!arc) { t1.textContent = t1.dataset.def; return; }
+  // Long names (e.g. "Taiwan Semiconductor Manufacturing…") don't fit inside the ring: use two smaller lines, then "…"
+  const name = arc.dataset.c1; if (name.length <= 13) { t1.textContent = name; return; }
+  const lines = ['', '']; let i = 0;
+  for (const w of name.split(/\s+/)) { if ((lines[i] + ' ' + w).trim().length > 17) { if (i === 1 || !lines[0]) { lines[i] = (lines[i] + ' ' + w).trim(); break; } i = 1; } lines[i] = (lines[i] + ' ' + w).trim(); }
+  const cut = x => x.length > 17 ? x.slice(0, 16).trimEnd() + '…' : x;
+  const rest = name.length > (lines[0] + ' ' + lines[1]).trim().length;
+  t1.classList.add('sm'); t1.setAttribute('y', 70); t2.setAttribute('y', 101);
+  t1.innerHTML = `<tspan x="80">${esc(cut(lines[0]))}</tspan>${lines[1] ? `<tspan x="80" dy="12">${esc(cut(lines[1]) + (rest && !cut(lines[1]).endsWith('…') ? '…' : ''))}</tspan>` : ''}`;
 }
 if (typeof document !== 'undefined' && !window.__donutHover) {
   window.__donutHover = true;
@@ -244,7 +254,7 @@ document.addEventListener('pointermove', e => {
 }, { passive: true });
 document.addEventListener('pointerdown', e => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else hideTip(); }, { passive: true });
 document.addEventListener('scroll', hideTip, { passive: true, capture: true });
-window.addEventListener('hashchange', hideTip);
+window.addEventListener('mm:route', hideTip);
 
 /** Small pop-up menu next to a button. items: [{ label, icon (html), danger, onClick }] */
 /** Dropdown checklist with "Select all"; onChange(Set of selected values | null for all). */

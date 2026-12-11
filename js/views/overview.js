@@ -38,7 +38,7 @@ function asOfPop(btn) {
   const r = btn.getBoundingClientRect(); p.style.top = r.bottom + 6 + 'px'; p.style.right = Math.max(8, innerWidth - r.right) + 'px'; btn.classList.add('on');
   const close = () => { p.remove(); btn.classList.remove('on'); document.removeEventListener('pointerdown', out, true); };
   const out = e => { if (!p.contains(e.target) && e.target !== btn) close(); };
-  setTimeout(() => document.addEventListener('pointerdown', out, true)); addEventListener('hashchange', close, { once: true });
+  setTimeout(() => document.addEventListener('pointerdown', out, true)); addEventListener('mm:route', close, { once: true });
   p.querySelector('[data-px]').onclick = async () => { p.querySelector('[data-px]').textContent = 'Refreshing…'; const PX = await import('../prices.js'); const res = await PX.refreshAll({ force: true }); close(); toast(res?.stocksSkipped ? 'Fund, crypto and FX prices refreshed' : 'Prices refreshed'); };
 }
 
@@ -203,7 +203,7 @@ export function render(root) {
   <section class="sec ${ui.invOpen ? '' : 'closed'}">${secHead('inv', ['trendup'], 'Investments',
     `<b style="font-size:.875rem">${inr(inv.gain, { sign: true })}</b><span class="row ${inv.gain >= 0 ? 'brand' : 'neg'}" style="gap:.25rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')}<b class="xs">${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)}</b></span>`)}
     <div class="sec-body stack">
-      <div class="tint g" style="padding:1rem 1rem 1rem 1rem"><div class="row between base" style="margin-bottom:.5rem"><span class="row" style="gap:.375rem">${icon('trendup', 'icon-svg i14 pos')}<span class="label">Performance</span></span><a class="arrow-link" href="#/wealth?tab=insights">Details →</a></div>
+      <div class="tint ${inv.gain >= 0 ? 'g' : 'r'}" style="padding:1rem 1rem 1rem 1rem"><div class="row between base" style="margin-bottom:.5rem"><span class="row" style="gap:.375rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i14 ' + (inv.gain >= 0 ? 'pos' : 'neg'))}<span class="label">Performance</span></span><a class="arrow-link" href="#/wealth?tab=insights">Details →</a></div>
         <div class="row wrap base" style="gap:.25rem .75rem"><span class="${inv.gain >= 0 ? 'pos' : 'neg'}" style="font-size:1.5rem;font-weight:600;line-height:1">${inr(inv.gain, { sign: true })}</span><b class="small ${inv.gain >= 0 ? 'pos' : 'neg'}">(${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)})</b></div>
         <div class="grid2" style="margin-top:.75rem;padding-top:.75rem;border-top:1px solid color-mix(in srgb, var(--line) 60%, transparent)"><div><span class="label">Invested</span><p>${inr(inv.invested)}</p></div><div><span class="label">Current value</span><p><b>${inr(inv.value)}</b></p></div></div></div>
       <div class="tint a" style="padding:0"><div class="row between base" style="padding:.75rem .75rem .5rem 1rem;border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent)"><span class="row" style="gap:.375rem"><span class="amber">${icon('coins', 'icon-svg i14')}</span><span class="label">Top holdings</span></span><a class="arrow-link" href="#/wealth">All assets →</a></div>

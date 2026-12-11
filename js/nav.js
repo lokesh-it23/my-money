@@ -1,14 +1,22 @@
-// Phone Back, like a native app.
+// Navigation with clean addresses (…/my-money/wealth/asset/123 — no "#") and phone Back like a native app.
 //  • Overview is the root. Any other tab sits one step above it, so Back from a tab goes to Overview, and Back on Overview leaves the app.
 //  • Pages opened from a tab (a holding, a loan, an account…) stack on top; Back walks down one at a time.
 //  • Anything that floats over a page — a sheet, a menu, a pop-up, an active search, a selection — is a "layer".
 //    Back closes the top layer and keeps you on the same page.
+// Inside the app a page is still written "#/wealth?tab=x" (links, nav()); only the address bar shows the clean form.
 // Every history entry carries { d } (its depth). Layer entries carry { d, layer: true } and the same URL as the page under them.
 
+export const BASE = window.__BASE || '/';
+/** Current page as "#/path?query". */
+export function cur() {
+  const p = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : '';
+  return '#/' + p.replace(/^\/+/, '').replace(/index\.html$/, '') + location.search;
+}
+/** "#/wealth?tab=x" → "/my-money/wealth?tab=x" */
+export const toUrl = h => BASE + String(h || '').replace(/^#?\/?/, '');
 const OVERLAYS = '.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop, .fab-list';
 const layers = [];            // [{ key, el, close, pushed }]
-let depth = 0, pendingBack = 0, queue = [], arriveReplace = null, replacing = false, resetting = false;
-const base = () => location.pathname + location.search;
+let depth = 0, pendingBack = 0, queue = [], arriveReplace = null, resetting = false, lastRoute = '';
 const pageOf = h => (h || '').replace(/^#\/?/, '').split(/[/?]/)[0] || 'overview';
 const isRoot = h => pageOf(h) === 'overview';
 
@@ -16,21 +24,24 @@ function run(fn) { if (pendingBack > 0) queue.push(fn); else fn(); }
 function flush() { const q = queue; queue = []; q.forEach(f => f()); }
 function back(n = 1) { pendingBack++; history.go(-n); }
 
-/** Call once at start-up, after any sign-in redirect has been handled. */
+/** Call once at start-up, after any sign-in redirect has been handled. Old "#/…" links are turned into clean ones. */
 export function initNav() {
-  const h = location.hash;
-  // The home page has a clean address (…/my-money/) — no "#/overview" on the end.
-  if (!h || isRoot(h)) { history.replaceState({ d: 0 }, '', base()); depth = 0; }
-  else { history.replaceState({ d: 0 }, '', base()); history.pushState({ d: 1 }, '', base() + h); depth = 1; }
+  const target = location.hash.startsWith('#/') ? location.hash : cur();
+  history.replaceState({ d: 0 }, '', BASE); depth = 0;
+  if (!isRoot(target)) { history.pushState({ d: 1 }, '', toUrl(target)); depth = 1; }
+  lastRoute = cur();
 }
-
+const same = (a, b) => isRoot(a) && isRoot(b) ? true : a === b;
+function changed() { lastRoute = cur(); resetting = true; layers.length = 0; resetting = false; window.dispatchEvent(new Event('mm:route')); }
+function go(h, replace) {
+  const url = isRoot(h) ? BASE : toUrl(h);
+  if (replace) history.replaceState({ d: depth }, '', url); else history.pushState({ d: ++depth }, '', url);
+  changed();
+}
 /** Go to a page. replace=true swaps the current page instead of stacking a new one. */
-export function nav(hash, { replace = false } = {}) {
-  run(() => {
-    if (location.hash === hash || (isRoot(hash) && !location.hash)) return;
-    if (replace) { replacing = true; location.replace(base() + hash); } else location.hash = hash;
-  });
-}
+export function nav(hash, { replace = false } = {}) { run(() => { if (!same(cur(), hash)) go(hash, replace); }); }
+/** Change the address without redrawing (e.g. dropping "?new=1" after opening a form). */
+export function replaceRoute(hash) { history.replaceState({ ...(history.state || {}), d: depth }, '', isRoot(hash) ? BASE : toUrl(hash)); lastRoute = cur(); }
 
 /** Back to the page under this one (used by "← Accounts" style links). */
 export function goBack(fallback) { if (depth > 0) run(() => history.back()); else nav(fallback, { replace: true }); }
@@ -38,7 +49,7 @@ export function goBack(fallback) { if (depth > 0) run(() => history.back()); els
 /** Switch bottom-nav tab: Overview is always the single entry under the tab. */
 function goTab(hash) {
   run(() => {
-    if (isRoot(hash)) { if (depth > 0) back(depth); else if (location.hash !== hash) nav(hash, { replace: true }); return; }
+    if (isRoot(hash)) { if (depth > 0) back(depth); return; }
     if (depth === 0) nav(hash);
     else if (depth === 1) nav(hash, { replace: true });
     else { arriveReplace = hash; history.go(-(depth - 1)); }
@@ -86,39 +97,32 @@ new MutationObserver(muts => {
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 
 window.addEventListener('popstate', e => {
-  if (pendingBack > 0) { pendingBack--; if (!pendingBack) flush(); return; }
   const st = e.state || {};
+  if (pendingBack > 0) { pendingBack--; if (cur() !== lastRoute) { depth = st.d ?? 0; changed(); } if (!pendingBack) flush(); return; }
   if (layers.length) {                                    // Back with something open → close it, stay put
     const L = layers.pop(); L.pushed = false; L.close?.();
     return;
   }
-  if (st.layer) { back(); return; }                       // a stale layer entry: skip over it
+  if (st.layer && cur() === lastRoute) { back(); return; } // a stale layer entry: skip over it
+  if (cur() !== lastRoute) {
+    depth = st.d ?? 0;
+    if (arriveReplace) { const h = arriveReplace; arriveReplace = null; go(h, true); return; }
+    changed();
+    if (st.layer) back();
+  }
 });
-
-/** Called by the router on every hash change. Returns false if it should not re-render. */
-export function onHashChange() {
-  const st = history.state;
-  if (replacing) { replacing = false; history.replaceState({ d: depth }, '', location.href); }
-  else if (!st || st.d == null) { depth += 1; history.replaceState({ d: depth }, '', location.href); }
-  else depth = st.d;
-  if (isRoot(location.hash)) { depth = 0; if (location.hash) history.replaceState({ d: 0 }, '', base()); }
-  // Page changed: anything floating belonged to the old page.
-  resetting = true; layers.length = 0; resetting = false;
-  if (arriveReplace) { const h = arriveReplace; arriveReplace = null; nav(h, { replace: true }); return false; }
-  return true;
-}
 
 // Links: sheets close first; bottom tabs and sub-tabs replace instead of stacking; "← back" links walk back.
 document.addEventListener('click', e => {
   const dh = e.target.closest?.('[data-href]'); if (dh && !e.target.closest('a,button,input,select,label')) { e.preventDefault(); nav(dh.dataset.href); return; }
-  const a = e.target.closest?.('a[href^="#"]'); if (!a || e.defaultPrevented || a.target) return;
+  const a = e.target.closest?.('a[href^="#/"]'); if (!a || e.defaultPrevented || a.target) return;
   const href = a.getAttribute('href');
   if (a.closest('.bottom-nav, .side')) { if (a.hasAttribute('data-more')) return; e.preventDefault(); goTab(href); return; }
   if (a.closest('.back-link, .back') || a.matches('.back-link, .back')) { e.preventDefault(); goBack(href); return; }
   const inLayer = a.closest(OVERLAYS);
   if (inLayer) { e.preventDefault(); const L = layers.find(l => l.el === inLayer); if (L) { layers.splice(layers.indexOf(L), 1); L.close(); if (L.pushed) back(); } else closeEl(inLayer); nav(href); return; }
   if (a.closest('.subnav')) { e.preventDefault(); nav(href, { replace: true }); return; }
-  if (pendingBack > 0) { e.preventDefault(); nav(href); }
+  e.preventDefault(); nav(href);
 }, true);
 
 export const navDepth = () => depth;

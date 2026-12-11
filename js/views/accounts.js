@@ -1,4 +1,4 @@
-import { nav, goBack } from '../nav.js';
+import { nav, goBack, replaceRoute } from '../nav.js';
 // Accounts: grouped list, account page (transactions + settings), add/edit form with bank picker.
 import * as S from '../store.js';
 import * as C from '../calc.js';
@@ -167,7 +167,7 @@ export function render(root, { sub, query }) {
     const id = e.target.closest('[data-acc]')?.dataset.acc;
     if (id) { ui.tab = 'tx'; nav(`#/accounts/${id}`); }
   };
-  if (query.get('new')) { history.replaceState(null, '', '#/accounts'); openAccountForm(); }
+  if (query.get('new')) { replaceRoute('#/accounts'); openAccountForm(); }
 }
 
 /** Signed amount of a transaction as seen from one account. */

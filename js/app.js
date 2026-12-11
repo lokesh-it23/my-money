@@ -1,4 +1,4 @@
-import { nav, initNav, onHashChange } from './nav.js';
+import { nav, initNav, cur, replaceRoute } from './nav.js';
 import { applyCustomClasses } from './types.js';
 import * as S from './store.js';
 import * as google from './backend-google.js';
@@ -27,7 +27,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-profiles]'
 const main = () => document.getElementById('main');
 
 function route() {
-  const [path, qs] = (location.hash.slice(2) || '').split('?');
+  const [path, qs] = (cur().slice(2) || '').split('?');
   const [page, sub, id] = path.split('/');
   return { page: ROUTES[page] ? page : '', sub: sub || '', id: id ? decodeURIComponent(id) : '', query: new URLSearchParams(qs || '') };
 }
@@ -42,7 +42,7 @@ function render(animate = false) {
   el.dataset.page = r.page || 'overview';
   closeFab();
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
-  const here = (location.hash || '#/').split('?')[0];
+  const here = cur().split('?')[0];
   document.querySelectorAll('.side a[data-sp]').forEach(a => { const h = a.getAttribute('href').split('?')[0]; a.classList.toggle('on', h === '#/' ? r.page === '' || r.page === 'overview' : here === h || (h.split('/').length === 2 && here.startsWith(h + '/') && !document.querySelector(`.side a[href^="${here}"]`))); });
   const empty = ['Accounts', 'Assets', 'Liabilities', 'Transactions', 'Categories'].every(t => !S.all(t)?.length);
   if (empty && S.getBackend()?.name === 'google' && ['syncing', 'saving'].includes(S.status.state)) {
@@ -60,7 +60,7 @@ function renderStatus() {
   if (!dot) return;
   const st = S.status;
   const label = { synced: 'Saved', saving: 'Saving…', syncing: 'Syncing…', offline: 'Offline', error: 'Retry', idle: '',
-    auth: st.pending ? `Sync ${st.pending}` : 'Sync' }[st.state] || st.state;
+    auth: st.pending ? `Sync ${st.pending}` : 'Sync' }[st.state] ?? st.state;
   dot.className = `sync ${st.state}`;
   document.body.classList.toggle('busy', st.state === 'syncing' || st.state === 'saving');
   dot.title = st.error || label;
@@ -180,8 +180,7 @@ function signOut() {
 let stale = false, pushT = 0;
 S.onChange(() => { clearTimeout(pushT); pushT = setTimeout(pushNow, 1500); });   // phone notifications follow the data
 S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) { stale = false; render(); } else { stale = true; renderStatus(); } });
-window.addEventListener('hashchange', () => {
-  if (!onHashChange()) return;
+window.addEventListener('mm:route', () => {
   document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
   render(); scrollTo(0, 0);
 });

@@ -1,4 +1,4 @@
-import { nav, setLayer } from '../nav.js';
+import { nav, setLayer, replaceRoute } from '../nav.js';
 // Money: Transactions · Budget · Insights · Recurring
 import * as S from '../store.js';
 import * as C from '../calc.js';
@@ -20,11 +20,11 @@ export function subnav(active) {
 }
 
 export function render(root, { sub, query }) {
-  if (!sub && query?.get('noacc')) { tstate.noacc = true; tstate.period = 'all'; state.type = 'All'; history.replaceState(null, '', '#/money'); }
+  if (!sub && query?.get('noacc')) { tstate.noacc = true; tstate.period = 'all'; state.type = 'All'; replaceRoute('#/money'); }
   if (!sub && query?.get('category')) {   // deep link from Budget / Insights: #/money?type=Expense&category=X&from=..&to=..
     tstate.cat = query.get('category'); state.type = query.get('type') || 'All';
     if (query.get('from')) { tstate.period = 'custom'; tstate.from = query.get('from'); tstate.to = query.get('to') || C.today(); }
-    history.replaceState(null, '', '#/money');
+    replaceRoute('#/money');
   }
   if (sub === 'settings') return import('./more.js').then(m => m.renderMoneySettings(root));
   ({ '': transactions, budget, insights, recurring })[sub || '']?.(root);
