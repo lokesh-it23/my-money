@@ -1,8 +1,9 @@
+import { goBack } from '../nav.js';
 // Liabilities: FinBoom-style list (expandable rows) and a full loan page — summary, payoff progress, payments,
 // cost of the loan, balance chart, EMI breakdown, prepayment calculator and a year-by-year amortization schedule.
 import * as S from '../store.js';
 import * as C from '../calc.js';
-import { LIABILITY_TYPES } from '../schema.js';
+import { loanTypes } from '../types.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, lineChart, stackChart, menu } from '../ui.js';
 import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
@@ -12,6 +13,14 @@ import { exportCsv } from './accounts.js';
 const ui = { open: new Set(), sort: 'out', years: new Set(), schedOpen: false, pp: { every: 0, amt: '', mode: 'tenure' } };
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'];
 const fmtD = d => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+/** Results under the prepayment calculator (redrawn alone while you type, so the keyboard stays open). */
+function ppOut(T, R, mode) { const pp = { mode }; return !R ? '<p class="xs muted" style="margin:0">Enter an amount to see savings.</p>' : mode === 'tenure'
+        ? `<div class="det-grid"><div><span class="micro">Months saved</span><p>${ym(T.n - R.months)}</p></div><div><span class="micro">New tenure</span><p>${ym(R.months)}</p></div>
+            <div><span class="micro">Interest saved</span><p class="pos">${inr(R.saved, { full: true })}</p></div><div><span class="micro">New total interest</span><p>${inr(R.interest, { full: true })}</p></div>
+            <div><span class="micro">Total prepaid</span><p>${inr(R.paid, { full: true })}</p></div><div><span class="micro">Debt-free by</span><p>${new Date(R.end).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p></div></div>`
+        : `<div class="det-grid"><div><span class="micro">New EMI</span><p>${inr(R.emi, { full: true })}</p></div><div><span class="micro">EMI lower by</span><p class="pos">${inr(T.emi - R.emi, { full: true })}</p></div>
+            <div><span class="micro">Interest saved</span><p class="pos">${inr(R.saved, { full: true })}</p></div><div><span class="micro">New total interest</span><p>${inr(R.interest, { full: true })}</p></div>
+            <div><span class="micro">Total prepaid</span><p>${inr(R.paid, { full: true })}</p></div><div><span class="micro">Debt-free by</span><p>${new Date(R.end).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p></div></div>`; }
 const ym = (n) => { const y = Math.floor(n / 12), m = n % 12; return n <= 0 ? '-' : `${y ? y + 'y ' : ''}${m}m`.trim(); };
 const autoTrack = l => String(l.auto_track) !== 'false';
 const loanIcon = l => `<span class="acc-tile" style="background:color-mix(in srgb, var(--blue) 10%, var(--card));color:var(--blue);width:1.75rem;height:1.75rem">${lucide(LOAN_ICON[l.type] || 'landmark', 'icon-svg i14')}</span>`;
@@ -21,7 +30,7 @@ export function openLoanForm(existing = null, preset = {}) {
   const tracked = existing && autoTrack(existing);
   sheet(existing ? 'Edit liability' : 'Add liability', `<form id="lf" class="form">
     <label>Name *<input name="name" value="${esc(l.name)}" required placeholder="e.g. Home Loan - SBI"></label>
-    <div class="grid2"><label>Type *<select name="type">${options(LIABILITY_TYPES, l.type)}</select></label><label>Currency<select name="currency">${options(CURRENCIES, l.currency || 'INR')}</select></label></div>
+    <div class="grid2"><label>Type *<select name="type">${options(loanTypes().includes(l.type) ? loanTypes() : [...loanTypes(), l.type], l.type)}</select></label><label>Currency<select name="currency">${options(CURRENCIES, l.currency || 'INR')}</select></label></div>
     <div class="grid2"><label><span>Outstanding amount *${tracked ? ' <span class="chip-mini">Auto-tracked</span>' : ''}</span><input name="outstanding" type="number" step="any" value="${esc(l.outstanding)}" required ${tracked ? 'readonly' : ''}></label>
       <label>Interest rate (%) *<input name="interest_rate" type="number" step="any" value="${esc(l.interest_rate)}" placeholder="0 for interest-free" required></label></div>
     ${tracked ? '<p class="hint" style="margin-top:-.25rem">Updated automatically from your payments. Use Record payment, or turn off auto-tracking on the loan page to edit it.</p>' : ''}
@@ -151,15 +160,9 @@ export function renderLoanPage(root, id) {
       <div class="row xs" style="justify-content:center;gap:1rem;margin-top:.25rem"><span><i class="sq" style="background:#d97706"></i> Interest</span><span><i class="sq" style="background:var(--brand)"></i> Principal</span></div></section>
     <section class="card" id="pp"><b>Prepayment calculator</b><p class="xs muted" style="margin:.125rem 0 .75rem">See how paying extra, once or on a schedule, affects your loan.</p>
       <p class="micro">How often</p><div class="chip-wrap" style="margin:.375rem 0 .75rem">${[[0, 'One-time'], [1, 'Monthly'], [3, 'Quarterly'], [6, 'Half-yearly'], [12, 'Yearly']].map(([k, n]) => `<button class="chip ${pp.every === k ? 'on' : ''}" data-ppe="${k}">${n}</button>`).join('')}</div>
-      <p class="micro">Prepay amount</p><input class="search" id="pp-amt" style="width:100%;margin:.375rem 0 .75rem" type="number" inputmode="decimal" placeholder="0" value="${esc(pp.amt)}">
+      <p class="micro">Prepay amount</p><label class="amt-in" style="margin:.375rem 0 .75rem"><span>₹</span><input id="pp-amt" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${pp.amt ? Number(pp.amt).toLocaleString('en-IN') : ''}" aria-label="Prepay amount"></label>
       <p class="micro">Apply as</p><div class="grid2" style="margin-top:.375rem">${[['tenure', 'Reduce tenure', 'Keep EMI · finish earlier'], ['emi', 'Reduce EMI', 'Keep tenure · lower payment']].map(([k, n, d]) => `<button class="pp-opt ${pp.mode === k ? 'on' : ''}" data-ppm="${k}"><b>${n}</b><span class="xs">${d}</span></button>`).join('')}</div>
-      <div id="pp-out" style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.75rem">${!R ? '<p class="xs muted" style="margin:0">Enter an amount to see savings.</p>' : pp.mode === 'tenure'
-        ? `<div class="det-grid"><div><span class="micro">Months saved</span><p>${ym(T.n - R.months)}</p></div><div><span class="micro">New tenure</span><p>${ym(R.months)}</p></div>
-            <div><span class="micro">Interest saved</span><p class="pos">${inr(R.saved, { full: true })}</p></div><div><span class="micro">New total interest</span><p>${inr(R.interest, { full: true })}</p></div>
-            <div><span class="micro">Total prepaid</span><p>${inr(R.paid, { full: true })}</p></div><div><span class="micro">Debt-free by</span><p>${new Date(R.end).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p></div></div>`
-        : `<div class="det-grid"><div><span class="micro">New EMI</span><p>${inr(R.emi, { full: true })}</p></div><div><span class="micro">EMI lower by</span><p class="pos">${inr(T.emi - R.emi, { full: true })}</p></div>
-            <div><span class="micro">Interest saved</span><p class="pos">${inr(R.saved, { full: true })}</p></div><div><span class="micro">New total interest</span><p>${inr(R.interest, { full: true })}</p></div>
-            <div><span class="micro">Total prepaid</span><p>${inr(R.paid, { full: true })}</p></div><div><span class="micro">Debt-free by</span><p>${new Date(R.end).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p></div></div>`}</div></section>
+      <div id="pp-out" style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.75rem">${ppOut(T, R, pp.mode)}</div></section>
     <section class="card p0"><div class="row between" style="padding:.875rem 1rem"><button class="sched-head" data-sched>${icon('chevr', 'icon-svg i14 ' + (ui.schedOpen ? 'rot' : ''))}<span style="text-align:left"><b>Amortization schedule</b><span class="xs muted" style="display:block">${T.n} payments · ${T.past} past per schedule</span></span></button>
         <button class="btn ghost sq-btn" data-schedcsv aria-label="Download schedule">${icon('download')}</button></div>
       ${ui.schedOpen ? ys.map(y => { const Y = years[y], past = Y.rows.filter(r => r.date <= C.today()).length, op = ui.years.has(y) || (!ui.years.size && y === cy);
@@ -210,7 +213,7 @@ export function renderLoanPage(root, id) {
     }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'edit') return openLoanForm(l);
-    if (a === 'del') { if (await delLoan(l)) location.hash = '#/wealth?tab=liabilities'; return; }
+    if (a === 'del') { if (await delLoan(l)) goBack('#/wealth?tab=liabilities'); return; }
     if (a === 'close') return paidOff(l);
     if (a === 'open') { S.update('Liabilities', l.id, { status: 'active' }); return; }
     if (a === 'pay') return recordPayment(l);
@@ -218,5 +221,10 @@ export function renderLoanPage(root, id) {
     if (a === 'rec') { const m = await import('./money.js'); return m.openRecurringForm(null, { type: 'Expense', category: 'EMI & Loans', amount: l.emi || '', description: `EMI: ${l.name}`, account_id: l.account_id || '' }); }
   };
   const inp = root.querySelector('#pp-amt');
-  if (inp) inp.oninput = () => { ui.pp.amt = inp.value; const pos = inp.selectionStart; renderLoanPage(root, id); const n = root.querySelector('#pp-amt'); n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* number inputs */ } };
+  if (inp) inp.oninput = () => {                 // update only the results — re-drawing the page closed the phone keyboard
+    const raw = inp.value.replace(/[^\d.]/g, ''), fromEnd = inp.value.length - inp.selectionStart;
+    ui.pp.amt = raw; if (raw && !raw.endsWith('.')) { inp.value = Number(raw).toLocaleString('en-IN', { maximumFractionDigits: 2 }); const p = Math.max(0, inp.value.length - fromEnd); inp.setSelectionRange(p, p); }
+    const L = S.get('Liabilities', id), T2 = L && C.loanTerms(L), amt = Number(raw) || 0;
+    if (T2) root.querySelector('#pp-out').innerHTML = ppOut(T2, amt ? C.loanPrepay(T2, amt, ui.pp.every, ui.pp.mode) : null, ui.pp.mode);
+  };
 }

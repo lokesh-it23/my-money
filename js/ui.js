@@ -282,3 +282,47 @@ export function menu(anchor, items) {
   m.onclick = e => { const i = e.target.closest('[data-i]')?.dataset.i; if (i == null) return; close(); items[i].onClick?.(); };
   return close;
 }
+
+/* ---------- Colour picker: themed swatches + "Custom" with hue and shade sliders ---------- */
+export const SWATCHES = ['#64748b', '#475569', '#3b82f6', '#2563eb', '#0ea5e9', '#06b6d4', '#14b8a6', '#059669', '#22c55e', '#84cc16', '#ca8a04', '#f59e0b', '#d97706', '#f97316', '#ef4444', '#e11d48', '#ec4899', '#d946ef', '#a855f7', '#7c3aed', '#6366f1', '#78716c'];
+const hsl2hex = (h, s, l) => { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
+function hex2hl(hex) { const m = /^#?([\da-f]{6})$/i.exec(hex || ''); if (!m) return [210, 45]; const [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn; let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round((h * 60 + 360) % 360), Math.round(l * 100)]; }
+/** HTML for a colour field. Read the value from the hidden input `name`. */
+export function colorField(name, value = SWATCHES[0]) {
+  const custom = value && !SWATCHES.includes(value.toLowerCase()); const [h, l] = hex2hl(value);
+  return `<div class="cpick" data-cpick><input type="hidden" name="${name}" value="${esc(value || SWATCHES[0])}">
+    <div class="cp-sw">${SWATCHES.map(c => `<button type="button" data-c="${c}" style="--c:${c}" class="${c === (value || '').toLowerCase() ? 'on' : ''}" aria-label="Colour ${c}"></button>`).join('')}
+      <button type="button" data-custom class="cp-custom ${custom ? 'on' : ''}" style="--c:${custom ? value : 'transparent'}" aria-label="Custom colour"></button></div>
+    <div class="cp-adv" ${custom ? '' : 'hidden'}><div class="row gap" style="align-items:center"><span class="cp-prev" style="background:${esc(value)}"></span><code class="xs cp-hex">${esc(value)}</code></div>
+      <label class="cp-l">Colour<input type="range" min="0" max="359" value="${h}" data-hue class="cp-hue"></label>
+      <label class="cp-l">Shade<input type="range" min="25" max="70" value="${Math.min(70, Math.max(25, l))}" data-light class="cp-light" style="--h:${h}"></label></div></div>`;
+}
+/** Wire every colour field inside root. onChange(hex) optional. */
+export function bindColorFields(root, onChange) {
+  root.querySelectorAll('[data-cpick]').forEach(cp => {
+    const inp = cp.querySelector('input[type=hidden]'), adv = cp.querySelector('.cp-adv'), hue = cp.querySelector('[data-hue]'), li = cp.querySelector('[data-light]'), cbtn = cp.querySelector('[data-custom]');
+    const set = (hex, fromSwatch) => { inp.value = hex; cp.querySelectorAll('.cp-sw button').forEach(b => b.classList.toggle('on', fromSwatch ? b.dataset.c === hex : b === cbtn));
+      cbtn.style.setProperty('--c', fromSwatch ? 'transparent' : hex); cp.querySelector('.cp-prev').style.background = hex; cp.querySelector('.cp-hex').textContent = hex; onChange?.(hex); };
+    const slide = () => { li.style.setProperty('--h', hue.value); set(hsl2hex(+hue.value, 72, +li.value), false); };
+    cp.onclick = e => { const s = e.target.closest('[data-c]'); if (s) { adv.hidden = true; return set(s.dataset.c, true); }
+      if (e.target.closest('[data-custom]')) { adv.hidden = !adv.hidden; if (!adv.hidden) slide(); } };
+    hue.oninput = slide; li.oninput = slide;
+  });
+}
+
+/* ---------- Icon picker (grouped, searchable) ---------- */
+/** Opens a sheet to pick an icon. onPick(name). color tints the preview tiles. */
+export async function pickIcon({ current = '', color = '#64748b', title = 'Choose an icon' } = {}, onPick) {
+  const { ICON_GROUPS } = await import('./iconlib.js'); const { lucide } = await import('./caticons.js');
+  let q = '';
+  const body = () => { const groups = ICON_GROUPS.map(([g, list]) => [g, list.filter(n => !q || n.includes(q) || g.toLowerCase().includes(q))]).filter(([, l]) => l.length);
+    return groups.map(([g, list]) => `<p class="micro" style="margin:.75rem 0 .375rem">${esc(g)}</p><div class="ic-grid">${list.map(n => `<button type="button" data-ic="${n}" class="${n === current ? 'on' : ''}" title="${esc(n.replace(/-/g, ' '))}" style="--c:${color}">${lucide(n, 'icon-svg i18')}</button>`).join('')}</div>`).join('') || '<p class="muted small">No icon matches. Try “car”, “food”, “gift”…</p>'; };
+  sheet(title, `<input type="search" class="search" id="ic-q" placeholder="Search icons — car, food, gift…" style="width:100%"><div id="ic-b">${body()}</div>`, { onMount(el, close) {
+    el.querySelector('#ic-q').oninput = e => { q = e.target.value.trim().toLowerCase(); el.querySelector('#ic-b').innerHTML = body(); };
+    el.querySelector('#ic-b').onclick = e => { const b = e.target.closest('[data-ic]'); if (b) { close(); onPick(b.dataset.ic); } };
+  } });
+}

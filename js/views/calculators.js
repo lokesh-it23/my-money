@@ -80,11 +80,11 @@ export function render(root, { query }) {
     const groups = {}; for (const [k, c] of Object.entries(CALCS)) (groups[c.group] ||= []).push([k, c]);
     root.innerHTML = `<h1>Financial calculators</h1><p class="muted">10 tools to plan and measure your money. Every calculation runs on your device.</p>
       ${Object.entries(groups).map(([g, list]) => `<p class="eyebrow pad">${esc(g)}</p><section class="card flush"><ul class="list">${list.map(([k, c]) =>
-        `<li onclick="location.hash='#/more/calculators?c=${k}'"><div class="grow"><b>${esc(c.name)}</b><span class="muted small">${esc(c.desc)}</span></div><span class="muted">→</span></li>`).join('')}</ul></section>`).join('')}`;
+        `<li data-href="#/more/calculators?c=${k}"><div class="grow"><b>${esc(c.name)}</b><span class="muted small">${esc(c.desc)}</span></div><span class="muted">→</span></li>`).join('')}</ul></section>`).join('')}`;
     return;
   }
   const c = CALCS[key];
-  root.innerHTML = `<a class="small" href="#/more/calculators">← All calculators</a><h1>${esc(c.name)}</h1><p class="muted">${esc(c.desc)}</p>
+  root.innerHTML = `<a class="small back" href="#/more/calculators">← All calculators</a><h1>${esc(c.name)}</h1><p class="muted">${esc(c.desc)}</p>
     <section class="card"><form class="form" id="cf">${c.custom ? '' : c.inputs.map(([n, l, v, opts]) => opts ? `<label>${esc(l)}<select name="${n}">${opts.map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : `<label>${esc(l)}<input name="${n}" type="number" step="any" value="${v}"></label>`).join('')}</form><div id="co"></div></section>`;
   const form = root.querySelector('#cf'), out = root.querySelector('#co');
   if (key === 'xirr') return xirrUI(form, out);

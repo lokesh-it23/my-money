@@ -1,3 +1,4 @@
+import { nav, setLayer } from '../nav.js';
 // Money: Transactions · Budget · Insights · Recurring
 import * as S from '../store.js';
 import * as C from '../calc.js';
@@ -140,10 +141,10 @@ function transactions(root) {
     if (b?.hasAttribute('data-search')) { tstate.search = !tstate.search; if (!tstate.search) state.q = ''; transactions(root); return root.querySelector('.full-search')?.focus(); }
     if (b?.hasAttribute('data-kebab')) return menu(b, [
       { label: 'Export CSV', icon: icon('download'), disabled: !txs.length, onClick: () => exportCsv(`finora-transactions-${C.today()}`, txs) },
-      { label: 'Import from bank / CSV', icon: icon('up'), onClick: () => { location.hash = '#/more/import'; } },
+      { label: 'Import from bank / CSV', icon: icon('up'), onClick: () => { nav('#/more/import'); } },
       '-',
-      { label: 'Manage recurring templates', icon: icon('repeat'), onClick: () => { location.hash = '#/money/recurring'; } },
-      { label: 'Money settings', icon: icon('settings'), onClick: () => { location.hash = '#/money/settings'; } },
+      { label: 'Manage recurring templates', icon: icon('repeat'), onClick: () => { nav('#/money/recurring'); } },
+      { label: 'Money settings', icon: icon('settings'), onClick: () => { nav('#/money/settings'); } },
     ]);
     if (b?.hasAttribute('data-period')) return menu(b, [
       ...[['last30', 'Last 30 Days'], ['month0', 'This Month'], ['month1', 'Last Month'], ['12m', 'Last 12 Months'], ['ytd', 'Year to Date'], ['all', 'All Time'], ['custom', 'Custom…']].map(([k, l]) => ({ label: l, onClick: () => {
@@ -167,6 +168,9 @@ function transactions(root) {
   root.onchange = e => { if (e.target.matches('[data-acc]')) { tstate.acc = e.target.value; transactions(root); } };
   const s = root.querySelector('.full-search');
   if (s) s.oninput = () => { state.q = s.value; const pos = s.selectionStart; transactions(root); const n = root.querySelector('.full-search'); n.focus(); n.setSelectionRange(pos, pos); };
+  // Phone Back: first clears a selection, then closes the search — and stays on Transactions.
+  setLayer('tx-search', !!(tstate.search || state.q), () => { tstate.search = false; state.q = ''; document.activeElement?.blur(); transactions(root); });
+  setLayer('tx-sel', tstate.sel.size > 0, () => { tstate.sel.clear(); transactions(root); });
 }
 
 function customRange(root) {
@@ -286,7 +290,7 @@ function budget(root) {
   <p class="hint">Investment and Credit Card Payment aren't counted as spending. Change this in Money → Settings.</p>`;
   root.onclick = e => {
     const bc = !e.target.closest('button') && e.target.closest('.bud-cat')?.dataset.cat;
-    if (bc) { const [f, t] = C.monthRange(m); location.hash = `#/money?type=Expense&category=${encodeURIComponent(bc)}&from=${f}&to=${t}`; return; }
+    if (bc) { const [f, t] = C.monthRange(m); nav(`#/money?type=Expense&category=${encodeURIComponent(bc)}&from=${f}&to=${t}`); return; }
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.m) { state.bMonth = C.addMonths(m, Number(b.dataset.m)); budget(root); }
     if (b.hasAttribute('data-plan')) planSheet(m, cats, plan);
@@ -429,7 +433,7 @@ function insights(root) {
       { group: 'Income' }, ...S.categories('income').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Income', 'sm') }))], state.iCats, v => { state.iCats = v; insights(root); });
     if (e.target.closest('[data-insx]')) { sessionStorage.setItem('mm_ins_x_' + from + to, '1'); return insights(root); }
     if (e.target.closest('[data-insn]')) { state.insIdx = (state.insIdx || 0) + 1; return insights(root); }
-    const ig = e.target.closest('[data-ins-go]'); if (ig) { const g = ig.dataset.insGo; location.hash = g ? g : `#/money?type=All&category=&from=${from}&to=${to}`; return; }
+    const ig = e.target.closest('[data-ins-go]'); if (ig) { const g = ig.dataset.insGo; nav(g ? g : `#/money?type=All&category=&from=${from}&to=${to}`); return; }
     const cat = e.target.closest('[data-cat]')?.dataset.cat;
     if (cat) { const list = txs.filter(x => C.categoryOf(x) === cat).sort((a, b) => b.date.localeCompare(a.date)), sum = list.reduce((s, x) => s + Number(x.amount), 0);
       return sheet(cat, `<p class="muted small">${esc(label)} · ${list.length} entr${list.length === 1 ? 'y' : 'ies'} · <b>${inr(sum, { full: true })}</b></p>

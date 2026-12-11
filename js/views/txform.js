@@ -21,7 +21,7 @@ export function pickCategory(kind, current, onPick) {
   };
   sheet('Pick a category', `<div class="row gap" style="justify-content:flex-end;margin-bottom:.75rem"><input type="search" class="search cat-q" placeholder="Search…" hidden style="flex:1;width:auto">
       <button type="button" class="btn ghost sq-btn" data-s aria-label="Search">${icon('search')}</button><button type="button" class="btn ghost sq-btn" data-new aria-label="New category">${icon('plus')}</button>
-      <a class="btn ghost sq-btn" href="#/money/settings" aria-label="Manage categories">${icon('sliders')}</a></div>
+      <button type="button" class="btn ghost sq-btn" data-manage aria-label="Manage categories">${icon('sliders')}</button></div>
       <form class="new-cat" hidden><p class="flabel" style="margin-top:0">New ${kind} category</p><div class="row gap"><input class="search" name="n" placeholder="e.g. Pets, Gifts, Fuel" maxlength="40" style="flex:1;width:auto" required>
         <button type="button" class="btn ghost small" data-nc-cancel>Cancel</button><button class="btn small">Add</button></div></form><div class="cat-grid"></div>`,
   { onMount(el, close) {
@@ -30,7 +30,8 @@ export function pickCategory(kind, current, onPick) {
     el.querySelector('[data-s]').onclick = () => { qi.hidden = !qi.hidden; if (!qi.hidden) qi.focus(); else { q = ''; qi.value = ''; draw(el); } };
     qi.oninput = () => { q = qi.value.toLowerCase(); draw(el); };
     const nc = el.querySelector('.new-cat');
-    el.querySelector('[data-new]').onclick = () => { nc.hidden = false; nc.n.value = q; nc.n.focus(); };
+    el.querySelector('[data-new]').onclick = () => import('./catmanager.js').then(m => m.editCategory(null, kind, name => { if (name) { close(); onPick(name); } }));
+    el.querySelector('[data-manage]').onclick = () => import('./catmanager.js').then(m => m.openCatManager(kind, () => { if (document.body.contains(el)) draw(el); }));
     el.querySelector('[data-nc-cancel]').onclick = () => { nc.hidden = true; };
     nc.onsubmit = e => {
       e.preventDefault();

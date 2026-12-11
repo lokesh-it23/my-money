@@ -1,3 +1,4 @@
+import { nav } from '../nav.js';
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { inr, pct, esc, niceDate, sparkline, bar, toast, monthLabel } from '../ui.js';
@@ -229,14 +230,14 @@ export function render(root) {
     const ao = e.target.closest('[data-asof]');
     if (ao) return asOfPop(ao);
     const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) return openAssetDetail(as);
-    const gl = e.target.closest('[data-goal]')?.dataset.goal; if (gl) { location.hash = '#/more/goals'; return; }
+    const gl = e.target.closest('[data-goal]')?.dataset.goal; if (gl) { nav('#/more/goals'); return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'expense') openTxForm(null, { type: 'Expense' });
     if (act === 'income') openTxForm(null, { type: 'Income' });
     if (act === 'snap') takeSnapshot();
     const tx = e.target.closest('[data-tx]')?.dataset.tx;
     if (tx) openTxForm(S.get('Transactions', tx));
-    const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) location.hash = `#/wealth/loan/${ln}`;
-    if (e.target.closest('[data-snapshot]')) location.hash = '#/wealth?tab=insights&view=snapshots';
+    const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) nav(`#/wealth/loan/${ln}`);
+    if (e.target.closest('[data-snapshot]')) nav('#/wealth?tab=insights&view=snapshots');
   };
 }

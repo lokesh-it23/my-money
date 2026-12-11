@@ -1,8 +1,9 @@
+import { nav, goBack } from '../nav.js';
 // Accounts: grouped list, account page (transactions + settings), add/edit form with bank picker.
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ACCOUNT_TYPES } from '../schema.js';
-import { inr, esc, sheet, formData, toast, confirmBox, menu, options } from '../ui.js';
+import { inr, esc, sheet, formData, toast, confirmBox, menu, options, colorField, bindColorFields } from '../ui.js';
 import { icon } from '../icons.js';
 import { PROVIDERS, providerKind, ACC_EMOJI, ACC_GROUP, ACC_ICONS, ACC_COLORS, catEmoji } from '../cats.js';
 import { openTxForm } from './txform.js';
@@ -38,7 +39,7 @@ export function openAccountForm(existing = null, preset = {}) {
     <p class="hint">Balance from this date forward — income, expenses and transfers dated on/after this adjust it live.</p>
     <label id="cl-wrap" ${a.type === 'Credit card' ? '' : 'hidden'}>Total credit limit (optional)<input name="credit_limit" type="number" step="any" value="${esc(a.credit_limit)}"></label>
     <p class="flabel">Colour</p>
-    <div class="swatches">${['#64748b', '#3b82f6', '#059669', '#d97706', '#e11d48', '#7c3aed'].map(c => `<label><input type="radio" name="color" value="${c}" ${(a.color || '#64748b') === c ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>
+    ${colorField('color', a.color || '#64748b')}
     <p class="flabel">Icon</p>
     <div class="icon-pick">${['', ...ACC_ICONS].map(i => `<label><input type="radio" name="icon" value="${i}" ${(a.icon || '') === i ? 'checked' : ''}><span>${i || 'Auto'}</span></label>`).join('')}</div>
     <div class="tog-card">
@@ -48,6 +49,7 @@ export function openAccountForm(existing = null, preset = {}) {
     <label>Note<input name="notes" value="${esc(a.notes)}"></label>
     <div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${existing ? 'Save Changes' : 'Add Account'}</button></div>
   </form>`, { center: true, onMount(el, close) {
+    bindColorFields(el);
     const f = el.querySelector('#acf'), pop = el.querySelector('#prov-pop'), list = el.querySelector('#prov-list'), q = el.querySelector('#prov-q');
     const setProv = v => { f.bank.value = v; el.querySelector('#prov-btn span').innerHTML = esc(v) || '<span class="muted">Choose…</span>'; pop.hidden = true; if (!f.name.value) f.name.value = v; };
     const drawList = () => {
@@ -109,7 +111,7 @@ function adjust(a) {
 async function removeAccount(a) {
   const used = S.all('Transactions').filter(t => t.account_id === a.id || t.to_account_id === a.id).length;
   if (await confirmBox(used ? `${used} entries use this account. They will stay, but without an account. Archive instead if you just stopped using it.` : `Delete ${a.name}?`)) {
-    S.remove('Accounts', a.id); toast('Deleted'); location.hash = '#/accounts';
+    S.remove('Accounts', a.id); toast('Deleted'); goBack('#/accounts');
   }
 }
 
@@ -155,10 +157,10 @@ export function render(root, { sub, query }) {
     const g = e.target.closest('[data-grp]')?.dataset.grp; if (g) { ui.closed.has(g) ? ui.closed.delete(g) : ui.closed.add(g); return render(root, { query }); }
     const lm = e.target.closest('[data-lmenu]'); if (lm) { const l = S.get('Liabilities', lm.dataset.lmenu); return menu(lm, [{ label: 'Edit account', icon: icon('pencil'), onClick: () => import('./loans.js').then(x => x.openLoanForm(l)) },
       { label: 'Delete account', icon: lucide('trash-2'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${l.name}?`)) S.remove('Liabilities', l.id); } }]); }
-    const lnid = e.target.closest('[data-loan]')?.dataset.loan; if (lnid) { location.hash = `#/wealth/loan/${lnid}`; return; }
+    const lnid = e.target.closest('[data-loan]')?.dataset.loan; if (lnid) { nav(`#/wealth/loan/${lnid}`); return; }
     const m = e.target.closest('[data-menu]'); if (m) return accMenu(m, S.get('Accounts', m.dataset.menu));
     const id = e.target.closest('[data-acc]')?.dataset.acc;
-    if (id) { ui.tab = 'tx'; location.hash = `#/accounts/${id}`; }
+    if (id) { ui.tab = 'tx'; nav(`#/accounts/${id}`); }
   };
   if (query.get('new')) { history.replaceState(null, '', '#/accounts'); openAccountForm(); }
 }
@@ -203,7 +205,7 @@ function detail(root, id) {
     if (e.target.closest('[data-archive]')) return S.update('Accounts', id, { archived: !a.archived });
     if (e.target.closest('[data-del]')) return removeAccount(a);
     if (e.target.closest('[data-export]')) return exportCsv(`finora-${a.name}`, txs);
-    if (e.target.closest('[data-import]')) { location.hash = '#/more/import?tab=tx&acc=' + id; return; }
+    if (e.target.closest('[data-import]')) { nav('#/more/import?tab=tx&acc=' + id); return; }
     const tm = e.target.closest('[data-txm]'); if (tm) { const tx0 = S.get('Transactions', tm.dataset.txm);
       return menu(tm, [{ label: 'Edit', icon: icon('pencil'), onClick: () => openTxForm(tx0) }, { label: 'Duplicate', icon: lucide('copy'), onClick: () => { const { id: _i, created_at, updated_at, ...rest } = tx0; S.add('Transactions', { ...rest, date: C.today() }); toast('Duplicated'); } },
         { label: 'Delete', icon: lucide('trash-2'), danger: true, onClick: async () => { if (await confirmBox('Delete this entry?')) S.remove('Transactions', tx0.id); } }]); }

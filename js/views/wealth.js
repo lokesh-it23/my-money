@@ -1,3 +1,4 @@
+import { nav } from '../nav.js';
 // Wealth: Assets · Liabilities · Insights · Allocation (asset / geography / SIP plan) · Snapshots
 import * as S from '../store.js';
 import * as C from '../calc.js';
@@ -32,7 +33,7 @@ export function render(root, { query, sub, id }) {
 // ── Insights (Investments | Snapshots) ──────────────────────────────
 function insightsTab(el, view) {
   el.innerHTML = `<div class="seg">${[['investments', 'Investments'], ['snapshots', 'Snapshots']].map(([k, l]) => `<button data-iv="${k}" class="${view === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="iv"></div>`;
-  el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-iv]')?.dataset.iv; if (v) location.hash = `#/wealth?tab=insights&view=${v}`; };
+  el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-iv]')?.dataset.iv; if (v) nav(`#/wealth?tab=insights&view=${v}`, { replace: true }); };
   (view === 'snapshots' ? snapshots : insights)(el.querySelector('#iv'));
 }
 const insUI = { m: 11 };
@@ -83,11 +84,31 @@ function allocation(el, view) {
   const sub = [['asset', 'Asset allocation'], ['geography', 'Geography'], ['sip', 'Monthly SIP plan']];
   const short = { asset: 'Allocation', geography: 'Geography', sip: 'SIP' };
   el.innerHTML = `<div class="seg">${sub.map(([k]) => `<button data-v="${k}" class="${k === view ? 'on' : ''}">${short[k]}</button>`).join('')}</div><div id="av"></div>`;
-  el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) location.hash = `#/wealth?tab=allocation&view=${v}`; };
+  el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) nav(`#/wealth?tab=allocation&view=${v}`, { replace: true }); };
   ({ asset: assetAlloc, geography, sip })[view](el.querySelector('#av'));
 }
 
-const allocUI = { open: new Set(), sel: null };
+const allocUI = { open: new Set(), sel: null, by: 'holding', hide: {} };
+/** Lighter / darker steps of one colour, so a class's holdings stay in that class's colour family. */
+function shades(hex, n) {
+  const c = hex.replace('#', ''), rgb = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16));
+  return Array.from({ length: n }, (_, i) => { const t = n < 2 ? 0 : (i / (n - 1)) * 1.3 - .45;   // −0.45 (darker) … +0.85 (lighter)
+    return '#' + rgb.map(v => Math.round(t < 0 ? v * (1 + t) : v + (255 - v) * t * .8).toString(16).padStart(2, '0')).join(''); });
+}
+/** Inside one asset class: a donut of its holdings (or types). Untick to hide one from this chart for now — nothing is saved. */
+function drill(c, total) {
+  const by = {}, hide = allocUI.hide[c] || new Set();
+  for (const a of C.activeAssets()) if (!a.exclude_allocation) { const v = C.classSplit(a)[c]; if (v) { const k = allocUI.by === 'type' ? (a.asset_type || 'Other') : a.name; by[k] = (by[k] || 0) + v; } }
+  if (c === 'Cash & Savings') for (const x of C.activeAccounts().filter(x => !x.exclude_allocation)) { const v = Math.max(0, C.accountBalance(x) * C.fxRate(x.currency)); if (v) { const k = allocUI.by === 'type' ? 'Bank & cash accounts' : x.name; by[k] = (by[k] || 0) + v; } }
+  const list = Object.entries(by).sort((x, y) => y[1] - x[1]);
+  if (!list.length) return '<div class="tva-sub"><p class="xs muted">Nothing held in this class yet.</p></div>';
+  const cols = shades(CLASS_COLORS[c] || '#64748b', list.length), shown = list.filter(([k]) => !hide.has(k)), sum = shown.reduce((s2, [, v]) => s2 + v, 0), all = list.reduce((s2, [, v]) => s2 + v, 0);
+  return `<div class="tva-sub drill"><div class="row between" style="margin-bottom:.5rem"><div class="wseg sm"><button data-dby="holding" class="${allocUI.by === 'holding' ? 'on' : ''}">Holdings</button><button data-dby="type" class="${allocUI.by === 'type' ? 'on' : ''}">Types</button></div>
+      ${hide.size ? `<button class="link xs" data-dreset="${esc(c)}">Show all</button>` : `<span class="xs muted">${list.length} item${list.length === 1 ? '' : 's'}</span>`}</div>
+    <div class="donut-box">${donut(list.map(([k, v], i) => ({ label: k, value: hide.has(k) ? 0 : v, color: cols[i] })), inr(sum), hide.size ? 'Shown' : esc(c))}
+      <div class="drill-list">${list.map(([k, v], i) => `<label class="legend-row ${hide.has(k) ? 'off' : ''}" data-k="${esc(k)}"><input type="checkbox" data-dc="${esc(c)}" data-dk="${esc(k)}" ${hide.has(k) ? '' : 'checked'} aria-label="Show ${esc(k)}"><span class="sq" style="background:${cols[i]}"></span><span class="grow truncate">${esc(k)}</span><span class="p">${pct(v / all, 1)}</span><span class="v">${inr(v)}</span></label>`).join('')}</div></div>
+    <p class="xs muted" style="margin-top:.5rem">% of ${esc(c)} · ${pct(all / (total || 1), 1)} of your portfolio. Untick to hide from this chart — nothing is saved.</p></div>`;
+}
 function assetAlloc(el) {
   const targets = S.settingJSON('allocation_targets', {});
   const thr = (Number(S.setting('rebalance_threshold')) || 5) / 100;
@@ -114,18 +135,21 @@ function assetAlloc(el) {
       ${rows.map(r => `<div class="tva-row" data-tva="${esc(r.c)}"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted' + (allocUI.open.has(r.c) ? ' rot' : ''))}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
         <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b><span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span></span></div>
         <div style="margin:.25rem 0 0 1.625rem">${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></div>
-        ${allocUI.open.has(r.c) ? `<div class="tva-sub">${(() => { const by = {}; for (const a of C.activeAssets()) if (!a.exclude_allocation) { const v = C.classSplit(a)[r.c]; if (v) by[a.asset_type] = (by[a.asset_type] || 0) + v; }
-          if (r.c === 'Cash & Savings') { const cash = C.activeAccounts().filter(x => !x.exclude_allocation).reduce((s2, x) => s2 + Math.max(0, C.accountBalance(x)), 0); if (cash) by['Bank & cash accounts'] = (by['Bank & cash accounts'] || 0) + cash; }
-          return Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<div class="snap-item"><span>${esc(k)}</span><span><b>${pct(total ? v / total : 0, 1)}</b> <span class="xs muted">${inr(v)}</span></span></div>`).join('') || '<p class="xs muted">Nothing held in this class yet.</p>'; })()}</div>` : ''}</div>`).join('')}
+        ${allocUI.open.has(r.c) ? drill(r.c, total) : ''}</div>`).join('')}
     </div>` : ''}</section>
   ${total && rows.length ? `<section class="panel"><h3 class="row" style="gap:.5rem">${icon('target', 'icon-svg i16')} Insights</h3>
     ${over.gap > 0.02 ? `<div class="insight a">${icon('bulb')}<div><b>Trim ${esc(over.c)}</b><p>Overweight by ${(over.gap * 100).toFixed(1)}%. Reducing ${inr(-over.diff)} brings it to your ${pct(over.tgt)} target.</p></div></div>` : ''}
     ${under.gap < -0.02 ? `<div class="insight">${icon('bulb')}<div><b>Boost ${esc(under.c)}</b><p>Underweight by ${(-under.gap * 100).toFixed(1)}%. Adding ${inr(under.diff)} closes the gap to ${pct(under.tgt)}.</p></div></div>
       <div class="insight">${icon('bulb')}<div><b>Next investment</b><p>Route your next SIP or lump-sum to ${esc(under.c)} for the biggest impact on balance.</p></div></div>` : ''}
     ${rows.filter(r => Math.abs(r.gap) <= 0.02 && r.tgt).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.c)} on target</b><p>Well within your target range.</p></div></div>`).join('')}</section>` : ''}`;
-  el.addEventListener('click', e => {
+  el.onclick = e => {
+    const by = e.target.closest('[data-dby]'); if (by) { allocUI.by = by.dataset.dby; return assetAlloc(el); }
+    const rs = e.target.closest('[data-dreset]'); if (rs) { delete allocUI.hide[rs.dataset.dreset]; return assetAlloc(el); }
+    if (e.target.closest('.tva-sub')) return;                       // clicks inside the breakdown don't fold the row
     const tv = e.target.closest('[data-tva]')?.dataset.tva; if (tv) { allocUI.open.has(tv) ? allocUI.open.delete(tv) : allocUI.open.add(tv); return assetAlloc(el); }
-  }, { once: true });
+  };
+  el.onchange = e => { const k = e.target.dataset.dk; if (k == null) return; const c = e.target.dataset.dc, h = allocUI.hide[c] ||= new Set();
+    e.target.checked ? h.delete(k) : h.add(k); assetAlloc(el); };
   el.querySelector('[data-edit]').onclick = () => sheet('Target allocation', `<form class="form" id="ta">
     ${ASSET_CLASSES.map(c => `<label>${esc(c)} %<input name="${esc(c)}" type="number" min="0" max="100" step="any" value="${targets[c] || 0}"></label>`).join('')}
     <label>Flag categories off by more than (%)<input name="__thr" type="number" step="any" value="${S.setting('rebalance_threshold') || 5}"></label>

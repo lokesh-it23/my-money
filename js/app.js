@@ -1,3 +1,4 @@
+import { nav, initNav, onHashChange } from './nav.js';
 import * as S from './store.js';
 import * as google from './backend-google.js';
 import * as demo from './backend-demo.js';
@@ -136,29 +137,31 @@ async function startGoogle(justSignedIn = false) {
     await S.refresh();
     wealth.autoSnapshot();
     PX.refreshAll().catch(() => {});
-  } catch (e) { if (!e.auth) toast(e.message, 'err'); else { S.status.state = 'auth'; renderStatus(); } }
+  } catch (e) {
+    if (e.auth) { S.status.state = 'auth'; renderStatus(); return; }
+    // First open on a slow or waking network often fails once — try again quietly before showing an error.
+    for (const wait of [2500, 6000]) {
+      await new Promise(r => setTimeout(r, wait));
+      try { await google.connect(); await S.refresh(); wealth.autoSnapshot(); PX.refreshAll().catch(() => {}); return; }
+      catch (e2) { if (e2.auth) { S.status.state = 'auth'; renderStatus(); return; } e = e2; }
+    }
+    toast(e.message, 'err');
+  }
 }
+window.addEventListener('online', () => { if (S.getBackend()?.name === 'google' && google.hasValidToken()) S.refresh().catch(() => {}); });
 
 function signOut() {
   const b = S.getBackend();
   S.clearLocal(); b.signOut();
   localStorage.removeItem('mm_mode');
-  location.hash = '#/';
+  nav('#/');
   loginScreen();
 }
 
 S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) render(); else renderStatus(); });
-// Phone Back while a sheet, menu or panel is open closes it and keeps you on the same page (like a native app).
-let lastUrl = location.href;
-window.addEventListener('hashchange', e => {
-  const open = [...document.querySelectorAll('.sheet-wrap.open')], pops = document.querySelectorAll('.notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop');
-  if (open.length || pops.length) {
-    if (open.length) open.at(-1).querySelector('[data-close]')?.click(); else pops.forEach(p => p.remove());
-    history.pushState(null, '', e.oldURL || lastUrl);     // undo the navigation: stay where we were
-    return;
-  }
-  lastUrl = location.href;
-  document.querySelectorAll('.sheet-wrap').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
+window.addEventListener('hashchange', () => {
+  if (!onHashChange()) return;
+  document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
   render(); scrollTo(0, 0);
 });
 window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap')) render(); });
@@ -170,6 +173,7 @@ document.addEventListener('visibilitychange', () => {
 
 P.applyTheme(); P.applyTextSize();
 const back = google.handleRedirect();                  // returning from Google sign-in?
+initNav();
 const mode = localStorage.getItem('mm_mode');
 if (back?.ok) { localStorage.setItem('mm_mode', 'google'); startGoogle(true); }
 else if (back?.error && !google.currentUser()) { localStorage.removeItem('mm_mode'); loginScreen(back.needsPrompt ? '' : 'Google sign-in failed: ' + back.error); }

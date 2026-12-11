@@ -1,3 +1,4 @@
+import { nav } from '../nav.js';
 // More: settings, categories, rules, data export, sign out.
 import * as S from '../store.js';
 import { esc, sheet, options, formData, toast, confirmBox } from '../ui.js';
@@ -71,9 +72,9 @@ async function renderActivity(root) {
         <b class="${x.tone === 'pos' ? 'pos' : ''}" style="white-space:nowrap">${x.amt}</b></li>`).join('')}</ul></section>`).join('') || '<section class="card center"><p class="muted">Nothing yet.</p></section>'}`;
   root.onclick = async e => {
     const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) { const { openTxForm } = await import('./txform.js'); return openTxForm(S.get('Transactions', tx)); }
-    const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) { location.hash = `#/wealth/asset/${as}`; return; }
-    if (e.target.closest('[data-loan]')) location.hash = `#/wealth/loan/${e.target.closest('[data-loan]').dataset.loan}`;
-    if (e.target.closest('[data-snapshot]')) location.hash = '#/wealth?tab=insights&view=snapshots';
+    const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) { nav(`#/wealth/asset/${as}`); return; }
+    if (e.target.closest('[data-loan]')) nav(`#/wealth/loan/${e.target.closest('[data-loan]').dataset.loan}`);
+    if (e.target.closest('[data-snapshot]')) nav('#/wealth?tab=insights&view=snapshots');
   };
 }
 
@@ -85,7 +86,7 @@ export function renderMoneySettings(root) {
   <nav class="subnav"><a href="#/money">Transactions</a><a href="#/money/budget">Budget</a><a href="#/money/insights">Insights</a><a class="on" href="#/money/settings">Settings</a></nav>
   <section class="card flush"><ul class="list nav-list">
     <li><a href="#/money/recurring"><b>Recurring payments</b><span class="muted small" style="display:block">Rent, salary and bills that repeat. You confirm each one when it's due · ${S.all('Recurring').filter(r => r.active).length} of ${S.all('Recurring').length} active</span></a></li>
-    <li><button data-act="cats"><b>Custom categories</b><span class="muted small" style="display:block">Hide built-ins or add your own for income and expense</span></button></li>
+    <li><button data-act="cats"><b>Categories</b><span class="muted small" style="display:block">Add, rename, reorder, merge — choose icons and colours</span></button></li>
     <li><button data-act="rules"><b>Categorisation rules</b><span class="muted small" style="display:block">Send matching descriptions to a category · ${S.all('Rules').length} rules</span></button></li>
     <li><button data-act="cats"><b>Budget rules</b><span class="muted small" style="display:block">Categories excluded from spending totals</span></button></li>
   </ul></section>
@@ -94,7 +95,7 @@ export function renderMoneySettings(root) {
     <p class="eyebrow" style="margin-top:10px">Custom categories</p><p class="small">${custom.length ? esc(custom.map(c => c.name).join(', ')) : 'None yet. Add your own income or expense categories.'}</p></section>`;
   root.onclick = e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'cats') categoriesSheet();
+    if (act === 'cats') import('./catmanager.js').then(m => m.openCatManager('expense'));
     if (act === 'rules') rulesSheet();
   };
 }

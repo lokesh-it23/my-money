@@ -11,23 +11,24 @@ const TILE = { Zerodha: ['#387ed1', 'Z'], Groww: ['#00d09c', 'G'], INDmoney: ['#
   '5paisa': ['#0072bc', '5p'], Kuvera: ['#7b2ff7', 'K'], 'CAMS / KFintech': ['#1a6e8e', 'CAS'], Dhan: ['#d38c02', 'd'], 'Kotak Neo': ['#ed232a', 'K'], 'HDFC Securities': ['#004c8f', 'H'], Vested: ['#1abc9c', 'V'], 'Interactive Brokers': ['#d81b1b', 'IB'], 'Other / generic': ['#55514b', '•'],
   'HDFC Bank': ['#004c8f', 'HDFC'], SBI: ['#22409a', 'SBI'], 'ICICI Bank': ['#f37021', 'ICICI'], 'Axis Bank': ['#97144d', 'AXIS'], 'Kotak Mahindra Bank': ['#ed232a', 'KOTAK'], 'IDFC FIRST Bank': ['#9c1d26', 'IDFC'], 'Punjab National Bank': ['#a01c2c', 'PNB'], 'Yes Bank': ['#0055a5', 'YES'] };
 const tile = n => { const [c, t] = TILE[n] || ['#55514b', n.slice(0, 1)]; return `<span class="brand-tile" style="background:${c}">${esc(t)}</span>`; };
+// Where to get the file — exact menu paths from each broker's own help pages. [steps, tip]
 const BROKERS = {
-  Zerodha: 'Console → Portfolio → Holdings → Download (CSV or Excel). For mutual funds use Coin → Holdings → Download.',
-  Groww: 'Stocks: Profile → Reports → Holdings statement. Mutual funds: Profile → Reports → Mutual fund holdings (Excel).',
-  Upstox: 'Portfolio → Holdings → ⋯ → Download holdings (CSV).',
-  'Angel One': 'Portfolio → Holdings → Download (Excel).',
-  'ICICI Direct': 'Portfolio → Equity → Download (CSV).',
-  'HDFC Securities': 'Portfolio → Holdings → Export (Excel).',
-  Kuvera: 'Portfolio → ⋯ → Download holdings (CSV).',
-  Dhan: 'Portfolio → Holdings → Download (CSV).',
-  INDmoney: 'Investments → Stocks/Mutual funds → ⋯ → Export holdings.',
-  CDSL: 'CDSL Easiest → Statement of holdings → Download (Excel).',
-  '5paisa': 'Portfolio → Holdings → Download.',
-  'Kotak Neo': 'Portfolio → Holdings → Download (CSV).',
-  Vested: 'Portfolio → Download holdings (CSV).',
-  'Interactive Brokers': 'Reports → Statements → Activity → Open positions as CSV.',
-  'CAMS / KFintech': 'Download a Consolidated Account Statement (CAS) as Excel/CSV from camsonline.com or mfcentral.com.',
-  'Other / generic': 'Any CSV or Excel export with columns for name, quantity and either average price, invested or current value.',
+  Zerodha: [['Open console.zerodha.com (or Kite app → tap your User ID → Console → Portfolio)', 'Portfolio → Holdings', 'Tap XLSX beside Download'], 'One file has two sheets — Equity and Mutual Funds (Coin). We read both.'],
+  Groww: [['Groww app or groww.in → your profile', 'Reports → Stocks → Holdings statement', 'Pick today\'s date and download as Excel'], 'Mutual funds: Reports → Mutual funds → holdings / capital gains, as Excel.'],
+  Upstox: [['Website: Upstox icon → My account → Reports → Holdings report', 'Filters → pick the date → Get Report', 'Download → Excel'], 'App: tap the Wallet icon → Reports → Holding Report.'],
+  'Angel One': [['Angel One app → Portfolio', 'Choose Equity, Mutual Funds or SGB', 'Download the holdings statement as Excel'], ''],
+  Dhan: [['web.dhan.co → Profile → Journal by Dhan', 'Holdings Summary → pick the date', 'Click CSV or Excel'], 'In the Dhan app you can only email it to yourself — download that attachment.'],
+  'ICICI Direct': [['icicidirect.com → Portfolio → Equity (or Mutual Funds)', 'Use the Download / Export option', 'Save as Excel or CSV'], ''],
+  'HDFC Securities': [['hdfcsec.com → Portfolio → Holdings', 'Export to Excel'], ''],
+  Kuvera: [['kuvera.in → Portfolio', 'Use Download / Export on the holdings list'], 'If your account has no export, download a CAS from mfcentral.com instead.'],
+  INDmoney: [['INDmoney app → Investments → Stocks or Mutual funds', '⋯ menu → Export holdings'], ''],
+  '5paisa': [['5paisa → Portfolio → Holdings', 'Download'], ''],
+  'Kotak Neo': [['Kotak Neo → Portfolio → Holdings', 'Download (CSV)'], ''],
+  Vested: [['Vested → Portfolio', 'Download holdings (CSV)'], 'Values are in USD — we keep the currency and convert with live rates.'],
+  'Interactive Brokers': [['Client Portal → Performance & Reports → Statements', 'Activity statement → format CSV', 'We read the Open Positions section'], ''],
+  CDSL: [['cdslindia.com → Easiest login → Holdings', 'Download (Excel)'], ''],
+  'CAMS / KFintech': [['mfcentral.com or camsonline.com', 'Request a Consolidated Account Statement (CAS) — detailed', 'Choose Excel if offered'], 'PDF CAS files can\'t be read here yet.'],
+  'Other / generic': [['Any CSV or Excel export', 'It needs a name column, and quantity or value columns'], 'Not sure? Download our template from Standard Import.'],
 };
 const BANKS = {
   'HDFC Bank': 'NetBanking → Accounts → Statement → choose period → Download as Excel/Delimited.',
@@ -47,6 +48,7 @@ const DEF_CLASS = { 'Stocks & Equity': ['Equity', 'Direct Stock'], 'Equity Funds
   Crypto: ['Crypto', 'Crypto Token'], 'Employer Stock': ['Equity', 'ESOP / RSU'], SSY: ['Debt', 'SSY'], 'Arbitrage Funds': ['Equity', 'Arbitrage Fund'], Commodities: ['Commodities', 'Digital (ETF / SGB / MF)'],
   ULIP: ['Equity', 'ULIP'], 'Moneyback Insurance': ['Debt', 'Moneyback'], 'Endowment Plans': ['Debt', 'Endowment'], Other: ['Other', 'Other'] };
 
+const guide = g => { const [steps, tip] = Array.isArray(g) ? g : [g.split(' → '), '']; return `<ol class="guide">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>${tip ? `<p class="xs muted" style="margin:.375rem 0 0">${esc(tip)}</p>` : ''}`; };
 // ── File reading ────────────────────────────────────────────────────
 export function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
@@ -70,19 +72,23 @@ export function toIsoDate(s) {
   if ((m = s.match(/^(\d{1,2})[\/\-. ]([A-Za-z]{3,4})[\/\-., ]+(\d{2,4})/)) && mon[m[2].toLowerCase()]) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${String(mon[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
   return '';
 }
-async function loadXlsx() {
+async function loadXlsx() {             // SheetJS (Apache-2.0) ships with the app, so Excel works offline too
   if (window.XLSX) return window.XLSX;
-  await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => bad(new Error('Could not load the Excel reader. Check your connection, or save the file as CSV.')); document.head.appendChild(s); });
+  await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'js/vendor/xlsx.full.min.js'; s.onload = ok; s.onerror = () => bad(new Error('Could not load the Excel reader. Save the file as CSV and try again.')); document.head.appendChild(s); });
   return window.XLSX;
 }
-async function readRows(file) {
-  const n = file.name.toLowerCase();
-  if (n.endsWith('.pdf')) throw new Error('PDF statements can\'t be read here yet. Download the CSV or Excel version instead.');
-  if (n.endsWith('.xlsx') || n.endsWith('.xls')) {
-    const X = await loadXlsx(); const wb = X.read(await file.arrayBuffer(), { type: 'array' });
-    return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }).filter(r => r.some(x => String(x).trim()));
+/** Every sheet of the file as rows: [{ name, rows }]. Works out the type from the file itself, not only its name
+ *  (files picked from Drive or WhatsApp on a phone often lose their extension). */
+async function readSheets(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), head = buf.slice(0, 8), n = file.name.toLowerCase();
+  if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) throw new Error('This is a PDF. PDF statements can\'t be read yet — download the Excel or CSV version instead.');
+  const zip = head[0] === 0x50 && head[1] === 0x4b, ole = head[0] === 0xd0 && head[1] === 0xcf;   // .xlsx is a zip; old .xls is OLE
+  if (zip || ole || /\.(xlsx|xls|xlsm)$/.test(n)) {
+    const X = await loadXlsx(); const wb = X.read(buf, { type: 'array' });
+    return wb.SheetNames.map(name => ({ name, rows: X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' }).filter(r => r.some(x => String(x).trim())) })).filter(sh => sh.rows.length);
   }
-  return parseCsv(await file.text());
+  let text = new TextDecoder('utf-8').decode(buf); if (text.includes('\ufffd')) text = new TextDecoder('windows-1252').decode(buf);
+  return [{ name: file.name, rows: parseCsv(text.replace(/^\ufeff/, '')) }];
 }
 const num = v => { if (typeof v === 'number') return v; const s = String(v ?? '').replace(/[₹$,\s]/g, '').replace(/^\((.*)\)$/, '-$1'); const x = parseFloat(s); return isNaN(x) ? 0 : x; };
 const norm = h => String(h ?? '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim();
@@ -95,12 +101,12 @@ function findHeader(rows, keys) {
 const pick = (hs, ...alts) => { for (const a of alts) { const i = hs.findIndex(h => h === a); if (i >= 0) return i; } for (const a of alts) { const i = hs.findIndex(h => h.startsWith(a)); if (i >= 0) return i; } return -1; };
 
 // ── Asset parsing ───────────────────────────────────────────────────
-const A_NAME = ['instrument', 'symbol', 'stock name', 'scheme name', 'scheme', 'fund name', 'security name', 'security', 'company name', 'company', 'trading symbol', 'tradingsymbol', 'name', 'asset name', 'fund'];
-const A_QTY = ['qty', 'quantity', 'quantity available', 'units', 'balance units', 'shares', 'no of shares', 'holding quantity', 'free quantity'];
+const A_NAME = ['instrument', 'symbol', 'stock', 'scrip name', 'scrip', 'stock name', 'scheme name', 'scheme', 'fund name', 'security name', 'security', 'company name', 'company', 'trading symbol', 'tradingsymbol', 'name', 'asset name', 'fund'];
+const A_QTY = ['qty', 'quantity', 'quantity available', 'available qty', 'total quantity', 'net qty', 'position', 'units', 'balance units', 'shares', 'no of shares', 'holding quantity', 'free quantity'];
 const A_AVG = ['avg cost', 'average price', 'avg price', 'average buy price', 'average cost', 'buy avg', 'buy average', 'avg buy price', 'purchase nav', 'avg nav', 'average nav', 'avg trading price', 'purchase price', 'price per unit'];
 const A_INV = ['invested', 'invested value', 'buy value', 'invested amount', 'cost value', 'total investment', 'purchase value', 'investment value', 'amount invested', 'total invested', 'cost'];
 const A_CUR = ['cur val', 'current value', 'closing value', 'market value', 'present value', 'current market value', 'value', 'valuation', 'total value'];
-const A_LTP = ['ltp', 'closing price', 'current price', 'nav', 'last price', 'market price', 'current nav', 'close price', 'cmp'];
+const A_LTP = ['ltp', 'closing price', 'previous closing price', 'prev close', 'current price', 'nav', 'last price', 'market price', 'current nav', 'close price', 'cmp', 'last traded price', 'mark price', 'close'];
 function parseAssets(rows, defCls) {
   const hi = findHeader(rows, [A_NAME, A_QTY, A_AVG, A_INV, A_CUR, A_LTP, ['isin']]);
   if (hi < 0) throw new Error('Couldn\'t find the columns. The file needs at least a name column and quantity or value columns.');
@@ -132,6 +138,8 @@ function parseAssets(rows, defCls) {
       else if (/gold|silver/i.test(name)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
       else [cat, type] = ['Equity', 'Equity Mutual Fund'];
     } else if (/^INE/i.test(isin)) [cat, type] = /bees|etf/i.test(name) ? ['Equity', 'ETF'] : ['Equity', 'Direct Stock'];
+    else if (!isin && /(gold|silver)(bees|etf|case|iete)|gold.*etf|silver.*etf/i.test(name)) [cat, type] = ['Commodities', 'Digital (ETF / SGB / MF)'];
+    else if (!isin && /bees$|etf$/i.test(name)) [cat, type] = ['Equity', 'ETF'];
     out.push({ name, category: cat, asset_type: type, units: qty || '', avg_price: avg || (qty && inv ? inv / qty : ''), invested: Math.round(inv * 100) / 100, current_value: Math.round(cur * 100) / 100,
       last_price: ltp || '', currency: c.ccy >= 0 && String(r[c.ccy]).trim() ? String(r[c.ccy]).trim().toUpperCase() : 'INR', bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
       interest_rate: c.rate >= 0 ? num(r[c.rate]) || '' : '', maturity_date: c.mat >= 0 ? toIsoDate(r[c.mat]) : '', notes: c.notes >= 0 ? String(r[c.notes]).trim() : '',
@@ -170,7 +178,7 @@ export async function render(root) {
   window.__ASSET_TYPES ||= (await import('../schema.js')).ASSET_TYPES;
   const seg = (items, cur, attr, cls = '') => `<div class="wseg ${cls}">${items.map(([k, l]) => `<button data-${attr}="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const picker = (id, list, cur) => `<div class="row" style="gap:.5rem"><span class="small" style="font-weight:500">${id === 'broker' ? 'Broker' : 'Bank'}</span><button class="brand-pick" data-pick="${id}" aria-label="Change ${id} (currently ${esc(cur)})">${tile(cur)}<span>${esc(cur)}</span>${icon('chev', 'icon-svg i14 muted')}</button></div>`;
-  const drop = (hint) => `<label class="dropzone" id="dz"><svg class="icon-svg i24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg><b>Drag &amp; drop your file here</b><span class="xs muted">or click to browse · ${hint}</span><input type="file" id="file" accept=".csv,.xlsx,.xls,.txt,.pdf" hidden></label>`;
+  const drop = (hint) => `<label class="dropzone" id="dz"><svg class="icon-svg i24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>${ui.busy ? `<b>${esc(ui.busy)}</b><span class="spin"></span>` : `<b>Tap to choose your file</b><span class="xs muted">or drag &amp; drop · ${hint}</span>`}<input type="file" id="file" hidden></label>${ui.err ? `<p class="imp-err">${icon('alert', 'icon-svg i14')} ${esc(ui.err)}</p>` : ''}`;
   const P = ui.preview;
   let body;
   if (ui.tab === 'assets') {
@@ -181,7 +189,7 @@ export async function render(root) {
       ${ui.aMode === 'broker' ? `<section class="icard"><b>Upload holdings file</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 500 rows')}</div>
           <p class="xs muted" style="margin:0 0 .875rem">We work out the columns from the file, so most brokers and platforms work.</p>
           <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', BROKERS, ui.broker)}</div>
-          <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.broker)}?</summary><p class="small muted">${esc(BROKERS[ui.broker])}</p></details></section>`
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.broker)}?</summary>${guide(BROKERS[ui.broker])}</details></section>`
       : `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">Download our CSV template with example entries, fill it in, and upload it below.</p>
           <button class="btn ghost" data-tpl>${icon('download', 'icon-svg i14')} Download CSV Template</button><p class="xs muted" style="margin:.625rem 0 0">Works with any asset class: Stocks &amp; Equity, Equity Funds, Gold &amp; Silver, FD &amp; RD, EPF / PPF / NPS, etc.</p></section>
         <section class="icard"><b>Step 2: Upload File</b><label class="small" style="display:block;margin:.75rem 0">Default Asset Class (for rows without a class column)<select id="defcls" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(Object.keys(DEF_CLASS), ui.defCls)}</select></label>
@@ -192,7 +200,7 @@ export async function render(root) {
           <p class="xs muted" style="margin:0 0 .875rem">We work out the date, narration and debit/credit columns from the file.</p>
           <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('bank', BANKS, ui.bank)}</div>
           <label class="small" style="display:block;margin-top:.75rem">Add entries to account<select id="tacc" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(C.activeAccounts().map(a => [a.id, a.name]), ui.acc || S.all('Accounts').find(a => a.is_default)?.id || '', { blank: 'No account' })}</select></label>
-          <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.bank)}?</summary><p class="small muted">${esc(BANKS[ui.bank])}</p></details></section>`
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.bank)}?</summary>${guide(BANKS[ui.bank])}</details></section>`
       : `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">Columns: date, type (Expense / Income / Transfer), category, description, amount, account, tags, notes.</p>
           <button class="btn ghost" data-tpltx>${icon('download', 'icon-svg i14')} Download CSV Template</button></section>
         <section class="icard"><b>Step 2: Upload File</b><div style="margin-top:.75rem">${drop('.csv, .xlsx · Max 2,000 rows')}</div></section>`}`;
@@ -223,8 +231,9 @@ export async function render(root) {
     if (e.target.id === 'bank') { ui.bank = e.target.value; return go(); }
     if (e.target.id === 'defcls') ui.defCls = e.target.value;
     if (e.target.matches('[data-row]')) { ui.preview.rows[Number(e.target.dataset.row)]._on = e.target.checked; return go(); }
-    if (e.target.id === 'file' && e.target.files[0]) handle(e.target.files[0], go);
   };
+  // Bind the picker directly: on phones the page can redraw (sync on return from the file chooser) before a bubbling change event arrives.
+  const fi = root.querySelector('#file'); if (fi) fi.onchange = () => { const f = fi.files[0]; fi.value = ''; if (f) handle(f, go); };
   const dz = root.querySelector('#dz');
   if (dz) { dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = () => dz.classList.remove('over');
     dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) handle(e.dataTransfer.files[0], go); }; }
@@ -250,25 +259,30 @@ function pickBrand(anchor, list, cur, onPick) {
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); }
 
 async function handle(file, go) {
+  ui.busy = `Reading ${file.name}…`; ui.err = ''; go();
   try {
-    const rows = await readRows(file);
+    const sheets = await readSheets(file);
+    if (!sheets.length) throw new Error('That file is empty.');
     if (ui.tab === 'assets') {
-      const { rows: list } = parseAssets(rows, ui.aMode === 'standard' ? ui.defCls : 'Stocks & Equity');
-      if (!list.length) throw new Error('No holdings found in that file.');
+      let list = [], errs = [];
+      for (const sh of sheets) { try { list.push(...parseAssets(sh.rows, ui.aMode === 'standard' ? ui.defCls : 'Stocks & Equity').rows.map(r => ({ ...r, _sheet: sheets.length > 1 ? sh.name : '' }))); } catch (e) { errs.push(e.message); } }
+      if (!list.length) throw new Error(errs[0] || 'No holdings found in that file.');
       if (list.length > 500) throw new Error('That file has more than 500 rows. Split it and import in parts.');
       const existing = new Map(S.all('Assets').filter(a => a.status !== 'closed').map(a => [a.name.trim().toLowerCase(), a]));
       list.forEach(r => { r._on = true; r._match = ui.update ? existing.get(r.name.toLowerCase())?.id || '' : ''; });
-      ui.preview = { kind: 'assets', file: file.name, rows: list };
+      ui.preview = { kind: 'assets', file: file.name, rows: list, sheets: sheets.length };
     } else {
-      const list = parseTx(rows); if (!list.length) throw new Error('No entries with a date and amount found in that file.');
+      let list = [], errs = [];
+      for (const sh of sheets) { try { list.push(...parseTx(sh.rows)); } catch (e) { errs.push(e.message); } }
+      if (!list.length) throw new Error(errs[0] || 'No entries with a date and amount found in that file.');
       if (list.length > 2000) throw new Error('That file has more than 2,000 rows. Split it and import in parts.');
-      const acc = document.querySelector('#tacc')?.value || '';
+      const acc = document.querySelector('#tacc')?.value || ui.acc || '';
       const seen = new Set(S.all('Transactions').map(t => `${t.date}|${t.amount}|${(t.description || '').toLowerCase()}`));
       list.forEach(t => { if (!t.account_id) t.account_id = acc; t._dup = seen.has(`${t.date}|${t.amount}|${(t.description || '').toLowerCase()}`); t._on = !t._dup; });
       ui.preview = { kind: 'tx', file: file.name, rows: list };
     }
-    go();
-  } catch (err) { toast(err.message, 'err'); }
+  } catch (err) { ui.err = err.message; toast(err.message, 'err'); }
+  ui.busy = ''; go();
 }
 
 function previewHtml(P) {

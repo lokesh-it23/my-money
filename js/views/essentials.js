@@ -1,3 +1,4 @@
+import { lucide } from '../caticons.js';
 // Essentials: financial health check — profile, overall score out of 10, and five cards
 // (Emergency fund, Savings rate, Term insurance, Health insurance, Debt ratio).
 import * as S from '../store.js';
@@ -48,9 +49,23 @@ const scale = (frac, marks, color) => `<div class="ess-scale"><div class="bar" s
   <div class="row between xs muted" style="margin-top:.25rem">${marks.map(m => `<span>${m}</span>`).join('')}</div></div>`;
 const colorOf = s => s === 2 ? 'var(--pos)' : s === 1 ? '#d4a20b' : 'var(--neg)';
 
+const ESS_IC = {"👤": ["user-round", "#475569"], "🛟": ["life-buoy", "#0d9488"], "💰": ["piggy-bank", "#16a34a"], "🛡️": ["shield-check", "#2563eb"], "🏥": ["heart-pulse", "#e11d48"], "⚖️": ["scale", "#ea580c"]};
+const essIc = e => { const [n, c] = ESS_IC[e] || ['circle', '#64748b']; return `<span class="ess-emo" style="color:${c};background:color-mix(in srgb, ${c} 12%, var(--card))">${lucide(n, 'icon-svg i18')}</span>`; };
+const fmtIN = v => v === '' || v == null ? '' : Number(v).toLocaleString('en-IN');
+const words = v => { v = Number(v) || 0; return v >= 1e7 ? `₹${+(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${+(v / 1e5).toFixed(2)} L` : v ? `₹${v.toLocaleString('en-IN')}` : ''; };
+/** Cover amount box (₹, Indian commas, amount in words) + quick picks + optional policy details. */
+function coverForm(key, value, picks) {
+  const d = k => esc(S.setting(`${key}_${k}`) || '');
+  return `<form class="ess-in" data-set="${key}_cover"><div class="row gap" style="align-items:stretch"><label class="amt-in grow"><span>₹</span><input data-amt inputmode="numeric" autocomplete="off" placeholder="Cover amount" value="${fmtIN(value ?? '')}" aria-label="Cover amount"><em class="amt-w xs muted">${words(value)}</em></label><button class="btn">Save</button></div>
+    <div class="chip-wrap" style="margin-top:.5rem">${picks.map(v => `<button type="button" class="chip" data-pick="${v}">${words(v)}</button>`).join('')}</div>
+    <details class="pol" ${S.setting(`${key}_insurer`) ? 'open' : ''}><summary class="small">Policy details <span class="xs muted">(optional)</span></summary>
+      <div class="pol-grid"><label>Insurer<input name="insurer" value="${d('insurer')}" placeholder="${key === 'term' ? 'e.g. HDFC Life' : 'e.g. Star Health'}"></label>
+        <label>Premium / year<label class="amt-in sm"><span>₹</span><input name="premium" data-amt2 inputmode="numeric" value="${fmtIN(S.setting(`${key}_premium`) || '')}" placeholder="0"></label></label>
+        <label>Renews on<input name="renewal" type="date" value="${d('renewal')}"></label>${key === 'term' ? `<label>Covered till age<input name="till" inputmode="numeric" value="${d('till')}" placeholder="e.g. 65"></label>` : `<label>Type<select name="kind">${['Individual', 'Family floater', 'Employer group', 'Super top-up'].map(o => `<option ${S.setting(`${key}_kind`) === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`}</div></details></form>`;
+}
 function card(key, emoji, title, s, value, sub, body, details) {
   const op = ui.open.has(key), [lab, cls] = ST[s];
-  return `<section class="card ess-card"><button class="ess-head" data-open="${key}"><span class="ess-emo">${emoji}</span><div class="grow" style="text-align:left"><b>${title}</b><span class="xs muted" style="display:block">${sub}</span></div>
+  return `<section class="card ess-card"><button class="ess-head" data-open="${key}">${essIc(emoji)}<div class="grow" style="text-align:left"><b>${title}</b><span class="xs muted" style="display:block">${sub}</span></div>
       <span class="status ${cls}">${lab}</span>${icon('chev', 'icon-svg i14 ' + (op ? '' : 'rotm'))}</button>
     <p class="mid" style="margin:.625rem 0 .25rem">${value}</p>${body}${op ? `<div class="ess-more">${details}</div>` : ''}</section>`;
 }
@@ -61,7 +76,7 @@ export function render(root) {
   const fi = yearsToFI(m.sr);
   const invalid = m.income && m.income < m.expense + m.savings - 1;
   root.innerHTML = `<div style="margin-top:.75rem"><h1 style="margin:0">Essentials</h1><p class="page-sub">Your financial health at a glance</p></div>
-  <section class="card"><button class="ess-head" data-profile><span class="ess-emo">👤</span><div class="grow" style="text-align:left"><b>Financial profile</b><span class="xs muted" style="display:block">${m.age ? m.age + ' yrs · ' : ''}${inr(m.income)}/mo income · ${inr(m.expense)}/mo expense</span></div>${icon('chev', 'icon-svg i14 ' + (ui.profile ? '' : 'rotm'))}</button>
+  <section class="card"><button class="ess-head" data-profile>${essIc('👤')}<div class="grow" style="text-align:left"><b>Financial profile</b><span class="xs muted" style="display:block">${m.age ? m.age + ' yrs · ' : ''}${inr(m.income)}/mo income · ${inr(m.expense)}/mo expense</span></div>${icon('chev', 'icon-svg i14 ' + (ui.profile ? '' : 'rotm'))}</button>
     ${ui.profile ? `<form class="form" id="pf" style="margin-top:.75rem">
       <div class="grid2"><label>Age<input name="profile_age" type="number" value="${esc(S.setting('profile_age'))}" placeholder="e.g. 28"></label>
         <label>Monthly income<input name="profile_monthly_income" type="number" step="any" value="${esc(S.setting('profile_monthly_income'))}" placeholder="auto: ${Math.round(m.auto.income)}"></label></div>
@@ -90,13 +105,13 @@ export function render(root) {
     <p class="hint">Assumes a 5% real return and a 4% withdrawal rate. Aim for 20%+; every extra 10% cuts years off.</p>`)}
 
   ${card('term', '🛡️', 'Term insurance', m.termS, m.term == null ? 'Not entered' : inr(m.term), `Ideal cover ${inr(m.idealTerm)}`,
-    `<form class="row gap ess-in" data-set="term_cover"><input type="number" step="any" placeholder="Enter cover amount" value="${m.term ?? ''}" aria-label="Term cover"><button class="btn small">Save</button></form>`,
+    coverForm('term', m.term, [5e6, 1e7, 2e7, 5e7]),
     `<p class="small">Ideal cover = 25 × yearly expenses − net worth<br><span class="muted">= 25 × ${inr(m.expense * 12)} − ${inr(m.w.netWorth)} = <b>${inr(m.idealTerm)}</b></span></p>
     ${m.term != null && m.idealTerm > m.term ? `<p class="small neg">Shortfall: ${inr(m.idealTerm - m.term)}</p>` : ''}
     <p class="hint">Pure term plans are the cheapest way to replace your income for dependents. Skip endowment and ULIP policies for this.</p>`)}
 
   ${card('health', '🏥', 'Health insurance', m.healthS, m.health == null ? 'Not entered' : inr(m.health), `Recommended ${inr(m.hMin)} minimum · ${inr(m.hGood)} good`,
-    `<form class="ess-in" data-set="health_cover"><div class="row gap"><input type="number" step="any" placeholder="Enter cover amount" value="${m.health ?? ''}" aria-label="Health cover"><button class="btn small">Save</button></div></form>`,
+    coverForm('health', m.health, [5e5, 1e6, 2.5e6, 5e6]),
     `<label class="small">Dependents covered<select data-deps>${[0, 1, 2, 3, 4, 5].map(n => `<option ${n === m.deps ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <p class="hint">Medical costs rise ~14% a year. A base policy plus a cheap super top-up is the easiest way to reach ${inr(m.hGood)}+. Don't rely only on employer cover.</p>`)}
 
@@ -112,7 +127,17 @@ export function render(root) {
     if (e.target.closest('[data-ef-change]')) return efSheet(m);
   };
   root.onchange = e => { if (e.target.matches('[data-deps]')) S.setSetting('health_dependents', e.target.value); };
-  root.querySelectorAll('.ess-in').forEach(f => f.onsubmit = ev => { ev.preventDefault(); S.setSetting(f.dataset.set, f.querySelector('input').value); toast('Saved'); });
+  root.querySelectorAll('.ess-in').forEach(f => {
+    const a = f.querySelector('[data-amt]'), w = f.querySelector('.amt-w'), key = f.dataset.set.replace('_cover', '');
+    const fmt = inp => { const raw = inp.value.replace(/\D/g, ''), fromEnd = inp.value.length - inp.selectionStart; inp.value = raw ? Number(raw).toLocaleString('en-IN') : ''; const p = Math.max(0, inp.value.length - fromEnd); try { inp.setSelectionRange(p, p); } catch {} return raw; };
+    a.oninput = () => { w.textContent = words(fmt(a)); };
+    f.querySelector('[data-amt2]').oninput = e => fmt(e.target);
+    f.onclick = e => { const p = e.target.closest('[data-pick]'); if (p) { a.value = Number(p.dataset.pick).toLocaleString('en-IN'); w.textContent = words(p.dataset.pick); a.focus(); } };
+    f.onsubmit = ev => { ev.preventDefault(); const raw = a.value.replace(/\D/g, '');
+      S.bulk(() => { S.setSetting(f.dataset.set, raw);
+        for (const k of ['insurer', 'premium', 'renewal', 'till', 'kind']) { const el = f.elements[k]; if (!el) continue; const v = k === 'premium' ? el.value.replace(/\D/g, '') : el.value.trim(); if (v !== (S.setting(`${key}_${k}`) || '')) S.setSetting(`${key}_${k}`, v); } });
+      document.activeElement?.blur(); toast('Saved'); };
+  });
   const pf = root.querySelector('#pf');
   if (pf) {
     pf.oninput = () => { const v = k => Number(pf[k].value || pf[k].placeholder.replace(/\D/g, '')) || 0;

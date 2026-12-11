@@ -1,0 +1,26 @@
+// Asset and loan types, including the ones you create yourself (kept in Settings, so they sync with your sheet).
+import * as S from './store.js';
+import { LIABILITY_TYPES, ASSET_TYPES } from './schema.js';
+
+export const customLoanTypes = () => S.settingJSON('custom_loan_types', []);     // [{ name, icon }]
+export const customAssetTypes = () => S.settingJSON('custom_asset_types', []);   // [{ name, cls, icon }]
+export const loanTypes = () => [...LIABILITY_TYPES.filter(t => t !== 'Other'), ...customLoanTypes().map(t => t.name), 'Other'];
+export const assetTypesFor = cls => { const own = customAssetTypes().filter(t => t.cls === cls).map(t => t.name), base = ASSET_TYPES[cls] || [];
+  return [...base.filter(t => t !== 'Other'), ...own, ...base.filter(t => t === 'Other')]; };
+export const customAssetIcon = (cls, type) => customAssetTypes().find(t => t.cls === cls && t.name === type)?.icon;
+export const customLoanIcon = type => customLoanTypes().find(t => t.name === type)?.icon;
+
+export function saveCustomType(kind, item, oldName) {
+  const key = kind === 'loan' ? 'custom_loan_types' : 'custom_asset_types';
+  const list = S.settingJSON(key, []).filter(t => !(t.name === (oldName || item.name) && (kind === 'loan' || t.cls === item.cls)));
+  list.push(item); S.setSetting(key, JSON.stringify(list));
+  if (oldName && oldName !== item.name) {          // keep holdings / loans on the renamed type
+    if (kind === 'loan') S.all('Liabilities').filter(l => l.type === oldName).forEach(l => S.update('Liabilities', l.id, { type: item.name }));
+    else S.all('Assets').filter(a => a.asset_type === oldName && a.category === item.cls).forEach(a => S.update('Assets', a.id, { asset_type: item.name }));
+  }
+}
+export function removeCustomType(kind, item) {
+  const key = kind === 'loan' ? 'custom_loan_types' : 'custom_asset_types';
+  S.setSetting(key, JSON.stringify(S.settingJSON(key, []).filter(t => !(t.name === item.name && (kind === 'loan' || t.cls === item.cls)))));
+}
+export const typeInUse = (kind, item) => kind === 'loan' ? S.all('Liabilities').filter(l => l.type === item.name).length : S.all('Assets').filter(a => a.asset_type === item.name && a.category === item.cls).length;

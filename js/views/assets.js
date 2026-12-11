@@ -1,8 +1,10 @@
+import { nav, goBack, setLayer } from '../nav.js';
+import * as T from '../types.js';
 // Holdings: add / edit / buy / sell / repayments, and the Assets tab list.
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ASSET_CLASSES, ASSET_TYPES, GEOGRAPHIES } from '../schema.js';
-import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu } from '../ui.js';
+import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu, pickIcon } from '../ui.js';
 import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 import * as PX from '../prices.js';
@@ -48,9 +50,9 @@ export function openAssetForm(existing = null, preset = {}) {
     exclude_allocation: false, interest_rate: '', maturity_date: '', counterparty: '', expected_back: '', tags: '', notes: '', ticker: '', last_price: '', price_at: '', details: '' };
   const det = C.assetDetails(a);
   const t = a.asset_type, gold = t === 'Physical Gold / Silver', dig = t === 'Digital (ETF / SGB / MF)';
-  const typeIcon = CLASS_ICON[a.category] || 'circle-dashed';
+  const tIcon = typeIcon(a.category, a.asset_type);
   sheet(existing ? `Edit · ${a.name}` : 'Add asset', `${existing ? '' : '<p class="page-sub" style="margin-top:-.25rem">Step 2 of 2</p>'}<form id="af" class="form">
-    <div class="type-card"><span class="tt-ic" style="color:${CLASS_COLORS[a.category]};background:color-mix(in srgb, ${CLASS_COLORS[a.category] || '#999'} 13%, var(--card))">${lucide(typeIcon)}</span>
+    <div class="type-card"><span class="tt-ic" style="color:${CLASS_COLORS[a.category]};background:color-mix(in srgb, ${CLASS_COLORS[a.category] || '#999'} 13%, var(--card))">${lucide(tIcon)}</span>
       <b class="grow" id="af-tname">${esc(t)}</b><button type="button" class="btn ghost small" data-change>Change</button></div>
     <div class="grid2" id="af-sel" hidden><label>Asset class<select name="category" id="af-cat">${options(ASSET_CLASSES, a.category)}</select></label><label>Type<select name="asset_type" id="af-type"></select></label></div>
     <p class="group-label">Asset details: <span id="af-tname2">${esc(t)}</span></p>
@@ -115,9 +117,9 @@ export function openAssetForm(existing = null, preset = {}) {
       show('#af-split-w', SPLITTABLE.has(ty));
       const fl = el.querySelector('#af-from-l'); if (fl) fl.textContent = loan ? 'Lent from' : 'Paid from (optional)';
     };
-    const fillTypes = keep => { type.innerHTML = options(ASSET_TYPES[cat.value] || ['Other'], keep); sync(); };
+    const fillTypes = keep => { const l = T.assetTypesFor(cat.value); type.innerHTML = options(l.length ? l : ['Other'], keep); sync(); };
     fillTypes(a.asset_type);
-    cat.onchange = () => fillTypes(ASSET_TYPES[cat.value]?.[0]); type.onchange = sync;
+    cat.onchange = () => fillTypes(T.assetTypesFor(cat.value)[0]); type.onchange = sync;
     liveLink(el, f, type, a);
     const drawSplit = () => {
       const rows = el.querySelector('#af-split-rows'), cur = split || { [cat.value]: 100 };
@@ -244,7 +246,7 @@ async function deleteTrade(tr) {
   S.remove('Trades', tr.id); toast('Trade deleted'); return true;
 }
 
-export function openAssetDetail(id) { location.hash = `#/wealth/asset/${encodeURIComponent(id)}`; }
+export function openAssetDetail(id) { nav(`#/wealth/asset/${encodeURIComponent(id)}`); }
 
 /** Full-page holding view: value, units, Buy / Sell / Dividend, details and the complete trade history. */
 export function renderAssetPage(root, id) {
@@ -285,8 +287,8 @@ export function renderAssetPage(root, id) {
     const tr = e.target.closest('[data-trade]')?.dataset.trade;
     if (tr) return menu(e.target.closest('[data-trade]'), [{ label: 'Edit', icon: icon('pencil'), onClick: () => editTrade(S.get('Trades', tr)) }, { label: 'Delete', icon: icon('x'), danger: true, onClick: () => deleteTrade(S.get('Trades', tr)) }]);
     const tb = e.target.closest('[data-t]'), t = tb?.dataset.t; if (!t) return;
-    if (t === 'back') { history.length > 1 ? history.back() : (location.hash = '#/wealth'); return; }
-    if (t === 'kebab') return menu(tb, [{ label: 'Delete', icon: icon('x'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}? Its trades go too; linked transactions stay.`)) { S.all('Trades').filter(x => x.asset_id === id).forEach(x => S.remove('Trades', x.id)); S.remove('Assets', id); location.hash = '#/wealth'; toast('Deleted'); } } }]);
+    if (t === 'back') { goBack('#/wealth'); return; }
+    if (t === 'kebab') return menu(tb, [{ label: 'Delete', icon: icon('x'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}? Its trades go too; linked transactions stay.`)) { S.all('Trades').filter(x => x.asset_id === id).forEach(x => S.remove('Trades', x.id)); S.remove('Assets', id); goBack('#/wealth'); toast('Deleted'); } } }]);
     if (t === 'refresh') { tb.textContent = 'Refreshing…'; const r = await PX.refreshAll({ force: true }); toast(r.stocksSkipped ? 'Stock prices update when signed in with Google' : 'Prices refreshed'); return; }
     if (t === 'edit') return openAssetForm(a);
     if (t === 'dividend') return dividendForm(a);
@@ -365,7 +367,7 @@ export function assetsHeader(head, el) {
     if (b.hasAttribute('data-akebab')) return menu(b, [
       { label: 'Group same ticker', icon: lucide('layers', 'icon-svg') || icon('sliders'), right: state.group ? icon('check') : '', onClick: () => { state.group = !state.group; localStorage.setItem('mm_agroup', state.group ? '1' : '0'); renderAssets(el); } }, '-',
       { label: 'Export CSV', icon: icon('download'), onClick: () => exportAssets(S.all('Assets').filter(a => a.status !== 'closed')) },
-      { label: 'Import', icon: icon('up'), onClick: () => { location.hash = '#/more/import'; } },
+      { label: 'Import', icon: icon('up'), onClick: () => { nav('#/more/import'); } },
       { label: 'Refresh live prices', icon: lucide('refresh-cw'), onClick: async () => { toast('Updating prices…'); const r = await PX.refreshAll({ force: true }); toast(`${r.updated} price${r.updated === 1 ? '' : 's'} updated${r.stocksSkipped ? ` · ${r.stocksSkipped} stock${r.stocksSkipped === 1 ? '' : 's'} need Google sign-in` : ''}`); } }]);
   };
   const inp = head.querySelector('input');
@@ -373,6 +375,10 @@ export function assetsHeader(head, el) {
 }
 
 export function renderAssets(el, cls) {
+  queueMicrotask(() => {           // phone Back: clear selection, then close search, before leaving the page
+    setLayer('as-sel', state.sel.size > 0, () => { state.sel.clear(); renderAssets(el); });
+    setLayer('as-search', state.search || !!state.q, () => { const h = document.querySelector('[data-hsx]'); h ? h.click() : (state.search = false, state.q = '', renderAssets(el)); });
+  });
   if (cls) { state.cls = new Set([cls]); state.view = 'grid'; state.open.add(cls); history.replaceState(null, '', '#/wealth'); }
   const list = S.all('Assets');
   const active = list.filter(a => a.status !== 'closed'), closed = list.filter(a => a.status === 'closed');
@@ -488,19 +494,23 @@ function exportAssets(list) {
 const COMMON = [['Equity', 'Direct Stock', 'chart-candlestick'], ['Equity', 'Equity Mutual Fund', 'chart-pie'], ['Commodities', 'Physical Gold / Silver', 'gem'],
   ['Cash & Savings', 'Savings Account', 'piggy-bank'], ['Debt', 'Bank FD', 'landmark'], ['Real Estate', 'Property', 'house'], ['Debt', 'EPF / VPF', 'briefcase'], ['Debt', 'PPF', 'building']];
 const CLASS_ICON = { 'Equity': 'trending-up', 'Debt': 'landmark', 'Real Estate': 'house', 'Commodities': 'coins', 'Cash & Savings': 'wallet', 'Crypto': 'bitcoin', 'Alternatives': 'shapes', 'Other': 'circle-dashed' };
-export const LOAN_ICON = { 'Home Loan': 'house', 'Vehicle Loan': 'car', 'Personal Loan': 'user', 'Education Loan': 'graduation-cap', 'Credit Card': 'credit-card', 'Gold Loan': 'gem',
+const BASE_LOAN_ICON = { 'Home Loan': 'house', 'Vehicle Loan': 'car', 'Personal Loan': 'user', 'Education Loan': 'graduation-cap', 'Credit Card': 'credit-card', 'Gold Loan': 'gem',
   'Business Loan': 'building-2', 'Friends / Family': 'users', 'Other': 'circle-dashed' };
+/** Icon name per loan type — your own types included. */
+export const LOAN_ICON = new Proxy(BASE_LOAN_ICON, { get: (o, k) => o[k] || T.customLoanIcon(k) });
+const typeIcon = (cls, type) => T.customAssetIcon(cls, type) || CLASS_ICON[cls] || 'circle-dashed';
 export async function openAddPicker(mode = 'asset') {
   const { LIABILITY_TYPES } = await import('../schema.js');
   const { openLoanForm } = await import('./loans.js');
   let q = '', open = '';
   const tile = (cls, type, ic) => `<button type="button" class="type-tile" data-cls="${esc(cls)}" data-type="${esc(type)}"><span class="tt-ic" style="color:${CLASS_COLORS[cls] || 'var(--muted)'};background:color-mix(in srgb, ${CLASS_COLORS[cls] || '#999'} 13%, var(--card))">${lucide(ic)}</span><span>${esc(type)}</span></button>`;
   const body = () => mode === 'liability'
-    ? `<p class="flabel">Select loan type</p><div class="type-tiles2">${LIABILITY_TYPES.map(t => `<button type="button" class="type-tile" data-loan="${esc(t)}"><span class="tt-ic neg-ic">${lucide(LOAN_ICON[t] || 'circle-dashed')}</span><span>${esc(t)}</span></button>`).join('')}</div>`
-    : q ? `<div class="type-tiles2">${ASSET_CLASSES.flatMap(c => (ASSET_TYPES[c] || []).filter(t => t.toLowerCase().includes(q)).map(t => tile(c, t, CLASS_ICON[c]))).join('') || '<p class="hint">No type matches.</p>'}</div>`
+    ? `<p class="flabel">Select loan type</p><div class="type-tiles2">${T.loanTypes().map(t => `<button type="button" class="type-tile" data-loan="${esc(t)}"><span class="tt-ic neg-ic">${lucide(LOAN_ICON[t] || 'circle-dashed')}</span><span>${esc(t)}</span></button>`).join('')}
+        <button type="button" class="type-tile new" data-newtype="loan"><span class="tt-ic">${lucide('plus')}</span><span>New loan type</span></button></div>${T.customLoanTypes().length ? '<button type="button" class="link xs" data-mytypes="loan" style="margin-top:.75rem">Edit your loan types →</button>' : ''}`
+    : q ? `<div class="type-tiles2">${ASSET_CLASSES.flatMap(c => T.assetTypesFor(c).filter(t => t.toLowerCase().includes(q)).map(t => tile(c, t, typeIcon(c, t)))).join('') || '<p class="hint">No type matches.</p>'}<button type="button" class="type-tile new" data-newtype="asset"><span class="tt-ic">${lucide('plus')}</span><span>Create “${esc(q)}”</span></button></div>`
     : `<p class="micro" style="margin:.25rem 0 .5rem">Common</p><div class="type-tiles2">${COMMON.map(([c, t, ic]) => tile(c, t, ic)).join('')}</div>
        <p class="micro" style="margin:1rem 0 .5rem">All categories</p><div class="type-tiles2">${ASSET_CLASSES.map(c => `<button type="button" class="type-tile ${open === c ? 'on' : ''}" data-open="${esc(c)}"><span class="tt-ic" style="color:${CLASS_COLORS[c]};background:color-mix(in srgb, ${CLASS_COLORS[c] || '#999'} 13%, var(--card))">${lucide(CLASS_ICON[c])}</span><span>${esc(c)}<span class="xs muted" style="display:block">${(ASSET_TYPES[c] || []).length} type${(ASSET_TYPES[c] || []).length === 1 ? '' : 's'}</span></span></button>
-         ${open === c ? `<div class="type-sub">${(ASSET_TYPES[c] || []).map(t => tile(c, t, CLASS_ICON[c])).join('')}</div>` : ''}`).join('')}</div>`;
+         ${open === c ? `<div class="type-sub">${T.assetTypesFor(c).map(t => tile(c, t, typeIcon(c, t))).join('')}<button type="button" class="type-tile new" data-newtype="asset" data-ncls="${esc(c)}"><span class="tt-ic">${lucide('plus')}</span><span>New ${esc(c)} type</span></button></div>` : ''}`).join('')}</div>`;
   sheet('Add', `<div class="seg full">${[['asset', 'Asset'], ['liability', 'Liability']].map(([k, l]) => `<button type="button" data-mode="${k}" class="${mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="page-sub" id="ap-step">Step 1 of 2: select ${mode === 'liability' ? 'loan' : 'asset'} type</p>
     <input type="search" class="search" id="ap-q" placeholder="Search types…" style="width:100%;margin:.25rem 0 .75rem" ${mode === 'liability' ? 'hidden' : ''}><div id="ap-body">${body()}</div>`, { onMount(el, close) {
@@ -511,8 +521,44 @@ export async function openAddPicker(mode = 'asset') {
       const m = e.target.closest('[data-mode]')?.dataset.mode; if (m) { mode = m; redraw(); return; }
       const o = e.target.closest('[data-open]')?.dataset.open; if (o) { open = open === o ? '' : o; redraw(); return; }
       const ty = e.target.closest('[data-type]'); if (ty) { close(); setTimeout(() => openAssetForm(null, { category: ty.dataset.cls, asset_type: ty.dataset.type }), 260); return; }
-      const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) { close(); setTimeout(() => openLoanForm(null, { type: ln }), 260); }
+      const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) { close(); setTimeout(() => openLoanForm(null, { type: ln }), 260); return; }
+      const nt = e.target.closest('[data-newtype]'); if (nt) return typeSheet(nt.dataset.newtype, { name: q && nt.dataset.newtype === 'asset' ? el.querySelector('#ap-q').value.trim() : '', cls: nt.dataset.ncls || open || 'Other' }, null, it => {
+        close(); setTimeout(() => it.kind === 'loan' ? openLoanForm(null, { type: it.name }) : openAssetForm(null, { category: it.cls, asset_type: it.name }), 260); });
+      const mt = e.target.closest('[data-mytypes]'); if (mt) return myTypes(mt.dataset.mytypes, redraw);
     };
+  } });
+}
+
+/** Create or edit your own asset / loan type, with an icon. Loans use the red liability style; assets use their class colour. */
+function typeSheet(kind, preset = {}, existing = null, onDone) {
+  let ic = existing?.icon || (kind === 'loan' ? 'hand-coins' : CLASS_ICON[preset.cls] || 'circle-dashed'), cls = existing?.cls || preset.cls || 'Other';
+  const col = () => kind === 'loan' ? 'var(--neg)' : CLASS_COLORS[cls] || '#64748b';
+  const prev = el => { const p = el.querySelector('#nt-prev'); p.style.color = col(); p.style.background = `color-mix(in srgb, ${col()} 13%, var(--card))`; p.innerHTML = lucide(ic); };
+  sheet(existing ? 'Edit type' : kind === 'loan' ? 'New loan type' : 'New asset type', `<form class="form" id="ntf">
+    <div class="row gap" style="align-items:center"><button type="button" class="tt-ic big" id="nt-prev" aria-label="Change icon"></button><label class="grow" style="margin:0">Name *<input name="name" required maxlength="40" value="${esc(existing?.name || preset.name || '')}" placeholder="${kind === 'loan' ? 'e.g. Two-wheeler loan, Office advance' : 'e.g. Chit fund, Art, P2P lending'}"></label></div>
+    ${kind === 'asset' ? `<label>Asset class<select name="cls">${options(ASSET_CLASSES, cls)}</select><span class="hint" style="margin:0">Decides where it counts in allocation and which colour it uses.</span></label>` : '<p class="hint">Works like every other loan: EMI, schedule, prepayment calculator and payments.</p>'}
+    <p class="flabel">Icon</p><button type="button" class="picker" id="nt-ic"><span id="nt-icn">${lucide(ic, 'icon-svg i16')} ${esc(ic.replace(/-/g, ' '))}</span>${icon('chev', 'icon-svg i16 muted')}</button>
+    <div class="row gap" style="margin-top:1rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${existing ? 'Save' : 'Create & continue'}</button></div></form>`, { center: true, onMount(el, close) {
+    const f = el.querySelector('#ntf'); prev(el);
+    f.cls?.addEventListener('change', () => { cls = f.cls.value; prev(el); });
+    const choose = () => pickIcon({ current: ic, color: kind === 'loan' ? '#dc2626' : CLASS_COLORS[cls] }, n => { ic = n; el.querySelector('#nt-icn').innerHTML = `${lucide(ic, 'icon-svg i16')} ${esc(ic.replace(/-/g, ' '))}`; prev(el); });
+    el.querySelector('#nt-ic').onclick = choose; el.querySelector('#nt-prev').onclick = choose;
+    f.onsubmit = e => { e.preventDefault(); const name = f.name.value.trim(); if (!name) return;
+      const taken = kind === 'loan' ? T.loanTypes() : T.assetTypesFor(cls);
+      if (taken.some(t => t.toLowerCase() === name.toLowerCase()) && name !== existing?.name) return toast('That type already exists', 'err');
+      const item = kind === 'loan' ? { name, icon: ic } : { name, cls, icon: ic };
+      T.saveCustomType(kind, item, existing?.name); close(); toast(existing ? 'Type saved' : `“${name}” created`); onDone?.({ ...item, kind }); };
+  } });
+}
+function myTypes(kind, redraw) {
+  const list = () => kind === 'loan' ? T.customLoanTypes() : T.customAssetTypes();
+  const draw = el => { el.querySelector('.sheet-body').innerHTML = `<div class="cm-list">${list().map((t, i) => `<div class="cm-row" data-i="${i}"><span class="tt-ic" style="color:${kind === 'loan' ? 'var(--neg)' : CLASS_COLORS[t.cls]};background:color-mix(in srgb, ${kind === 'loan' ? 'var(--neg)' : CLASS_COLORS[t.cls]} 13%, var(--card))">${lucide(t.icon)}</span>
+    <div class="grow"><b style="font-weight:500">${esc(t.name)}</b><span class="xs muted" style="display:block">${kind === 'loan' ? 'Loan' : esc(t.cls)} · used by ${T.typeInUse(kind, t)}</span></div><button class="icon-btn sm" data-del="${i}" aria-label="Delete">${lucide('trash-2', 'icon-svg i16')}</button></div>`).join('') || '<p class="muted small">No types of your own yet.</p>'}</div>`; };
+  sheet(kind === 'loan' ? 'Your loan types' : 'Your asset types', '', { onMount(el) { draw(el);
+    el.querySelector('.sheet-body').onclick = async e => { const d = e.target.closest('[data-del]'); const t = list()[d?.dataset.del ?? e.target.closest('[data-i]')?.dataset.i]; if (!t) return;
+      if (d) { const n = T.typeInUse(kind, t); if (n) return toast(`${n} ${kind === 'loan' ? 'loan' : 'holding'}${n > 1 ? 's use' : ' uses'} it — change ${n > 1 ? 'their' : 'its'} type first`, 'err');
+        if (await confirmBox(`Delete “${t.name}”?`)) { T.removeCustomType(kind, t); draw(el); redraw(); } return; }
+      typeSheet(kind, {}, t, () => { draw(el); redraw(); }); };
   } });
 }
 

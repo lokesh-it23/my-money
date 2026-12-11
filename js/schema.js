@@ -11,7 +11,7 @@ export const TABS = {
   Snapshots: ["id", "date", "net_worth", "total_assets", "total_liabilities", "breakdown", "note", "created_at", "updated_at"],
   Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id"],
   SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day"],
-  Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order"],
+  Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order", "icon", "color"],
   Rules: ["id", "contains", "category", "created_at", "updated_at"],
   Settings: ["key", "value", "description"]
 };
