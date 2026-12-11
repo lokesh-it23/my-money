@@ -1,3 +1,4 @@
+import { lucide } from '../caticons.js';
 // Import: bulk-add assets (broker holdings or the standard template) and income & expenses (bank statements or the standard CSV).
 // Files are read on the device; nothing is uploaded anywhere except into the user's own sheet.
 import * as S from '../store.js';
@@ -281,7 +282,9 @@ function parseTx(rows) {
 
 // ── Page ────────────────────────────────────────────────────────────
 const log = () => S.settingJSON('import_log', []);
-function addLog(kind, file, n) { const l = [{ kind, file, n, at: new Date().toISOString() }, ...log()].slice(0, 20); S.setSetting('import_log', JSON.stringify(l)); }
+// Every import is kept (newest first, up to 100) so you can always see what came in and when; the list shows the last 3.
+function addLog(kind, file, n) { const sub = kind === 'assets' ? (ui.aMode === 'trades' ? 'trades' : 'holdings') : 'tx';
+  const l = [{ kind, sub, file, n, at: new Date().toISOString() }, ...log()].slice(0, 100); S.setSetting('import_log', JSON.stringify(l)); }
 
 export async function render(root) {
   const qs = new URLSearchParams(location.search); if (qs.get('tab') === 'tx' && !ui._qs) { ui.tab = 'tx'; ui.acc = qs.get('acc') || ''; ui._qs = true; }
@@ -327,7 +330,14 @@ export async function render(root) {
   root.innerHTML = `<div style="margin-top:.75rem"><h1 style="margin:0">Import</h1><p class="page-sub">Bulk import assets, income &amp; expenses</p></div>
     <div style="margin:.75rem 0 1.25rem">${seg([['assets', 'Assets'], ['tx', 'Income &amp; Expenses']], ui.tab, 'tab')}</div>
     ${P ? previewHtml(P) : body}
-    <details class="icard recent-imp" ${ui.logOpen ? 'open' : ''}><summary>${icon('chevr', 'icon-svg i14')}<b class="grow">Recent imports</b>${lg.length ? '' : '<span class="xs muted">none yet</span>'}</summary>${lg.length ? lg.map(x => `<div class="kv small"><span>${esc(x.file)} <span class="xs muted">· ${x.kind === 'assets' ? 'assets' : 'transactions'}</span></span><span>${x.n} rows · ${new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('') : ''}</details>`;
+    <details class="icard recent-imp" ${ui.logOpen ? 'open' : ''}><summary>${icon('chevr', 'icon-svg i14')}<b class="grow">Recent imports</b><span class="xs muted">${lg.length ? `${lg.length} in total` : 'none yet'}</span></summary>
+      ${lg.length ? `<div class="imp-log">${(ui.logAll ? lg : lg.slice(0, 3)).map(x => { const sub = x.sub || (x.kind === 'assets' ? 'holdings' : 'tx');
+        const [ic, label, unit] = { holdings: ['layers', 'Holdings', 'holding'], trades: ['repeat', 'Trade history', 'trade'], tx: ['receipt', 'Income & expenses', 'entr'] }[sub] || ['layers', 'Import', 'row'];
+        const d = new Date(x.at), today = new Date().toDateString() === d.toDateString();
+        return `<div class="imp-log-row"><span class="il-ic">${lucide(ic, 'icon-svg i14')}</span><span class="grow" style="min-width:0"><b class="truncate" style="display:block;font-weight:500">${esc(x.file)}</b>
+          <span class="xs muted">${label} · ${x.n} ${unit === 'entr' ? (x.n === 1 ? 'entry' : 'entries') : unit + (x.n === 1 ? '' : 's')}</span></span>
+          <span class="xs muted" style="text-align:right;white-space:nowrap">${today ? 'Today' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}<br>${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span></div>`; }).join('')}</div>
+        ${lg.length > 3 ? `<button class="btn ghost small full" data-logall style="margin-top:.625rem">${ui.logAll ? 'Show last 3' : `Show all ${lg.length} imports`}</button>` : ''}` : ''}</details>`;
 
   const go = () => render(root);
   root.onclick = e => {
@@ -352,6 +362,7 @@ export async function render(root) {
   };
   // Bind the picker directly: on phones the page can redraw (sync on return from the file chooser) before a bubbling change event arrives.
   root.querySelector('.recent-imp')?.addEventListener('toggle', e => { ui.logOpen = e.target.open; });
+  root.querySelector('[data-logall]')?.addEventListener('click', e => { e.preventDefault(); ui.logAll = !ui.logAll; go(); });
   root.querySelectorAll('details.where').forEach(d => { d.open = !!ui.whereOpen; d.addEventListener('toggle', () => { ui.whereOpen = d.open; }); });
   const fi = root.querySelector('#file'); if (fi) fi.onchange = () => { const f = fi.files[0]; fi.value = ''; if (f) handle(f, go); };
   const dz = root.querySelector('#dz');

@@ -917,3 +917,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } body { overflow
 .spin-ic { animation: spin .8s linear infinite !important; }
 .px-btn { background: var(--card) !important; color: var(--brand) !important; border: 1px solid color-mix(in srgb, var(--brand) 45%, var(--line)) !important; box-shadow: var(--shadow); }
 .px-btn:hover { background: color-mix(in srgb, var(--brand) 8%, var(--card)) !important; }
+.imp-log { display: flex; flex-direction: column; margin-top: .625rem; }
+.imp-log-row { display: flex; align-items: center; gap: .75rem; padding: .625rem 0; border-top: 1px solid var(--line); }
+.imp-log-row:first-child { border-top: 0; }
+.il-ic { width: 2rem; height: 2rem; border-radius: 8px; background: var(--soft); color: var(--muted); display: grid; place-items: center; flex: none; }
