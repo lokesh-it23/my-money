@@ -4,7 +4,7 @@
 import * as S from './store.js';
 import * as C from './calc.js';
 
-export const RULES = [['geo', 'Country / region'], ['class', 'Asset class'], ['type', 'Product type'], ['tag', 'Tag'], ['pick', 'Only holdings I pick']];
+export const RULES = [['geo', 'Country'], ['class', 'Asset class'], ['type', 'Product type'], ['tag', 'Tag'], ['pick', 'Only holdings I pick']];
 export const DEFAULT = [
   { id: 'pf_in', name: 'India', by: 'geo', v: 'India', ids: [], target: '' },
   { id: 'pf_us', name: 'US', by: 'geo', v: 'USA', ids: [], target: '' },

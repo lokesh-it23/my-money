@@ -266,7 +266,7 @@ function portfolioEditor(onDone) {
   const goalW = { ...S.settingJSON('pf_goal', {}) };
   const hold = C.activeAssets().filter(a => a.asset_type !== 'Loan Given').sort((a, b) => a.name.localeCompare(b.name));
   const classes = [...new Set([...ASSET_CLASSES, ...hold.map(a => a.category)])], types = [...new Set(hold.map(a => a.asset_type))].sort();
-  const valueField = (p, i) => p.by === 'geo' ? `<select data-f="v" data-i="${i}">${[['*abroad', 'Anywhere outside India'], ...GEOGRAPHIES.map(g => [g, g])].map(([v, l]) => `<option value="${esc(v)}" ${p.v === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+  const valueField = (p, i) => p.by === 'geo' ? `<select data-f="v" data-i="${i}">${[['*abroad', 'Outside India'], ...GEOGRAPHIES.map(g => [g, g])].map(([v, l]) => `<option value="${esc(v)}" ${p.v === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
     : p.by === 'class' ? `<select data-f="v" data-i="${i}">${classes.map(c => `<option ${p.v === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`
     : p.by === 'type' ? `<select data-f="v" data-i="${i}">${types.map(c => `<option ${p.v === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`
     : p.by === 'tag' ? `<input data-f="v" data-i="${i}" value="${esc(p.v || '')}" placeholder="e.g. retirement">` : '';

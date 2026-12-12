@@ -1078,3 +1078,18 @@ svg.pie .arc { cursor: pointer; transition: opacity .15s; } svg.pie:hover .arc:n
 .alc .alert { margin-bottom: 0; }
 .pfo-lg { transition: opacity .18s; } .donut-box.hl .pfo-lg:not(.on) { opacity: .35; }
 .pfo-pie.donut-box { display: block; }
+/* Sheet header with a sub-line: title on top, sub-line underneath, close button on the right */
+.sheet-head:has(.sheet-sub) { flex-wrap: wrap; align-items: flex-start; column-gap: .75rem; }
+.sheet-head:has(.sheet-sub) h2 { flex: 1 1 auto; min-width: 0; padding-top: .375rem; }
+.sheet-head:has(.sheet-sub) .icon-btn { order: 2; }
+.sheet-head:has(.sheet-sub) .sheet-sub { order: 3; flex: 1 0 100%; margin: .125rem 0 .25rem; line-height: 1.4; }
+/* Tick lists (holdings to pick): one row each, name left, country right, never running into the next */
+.plan-hlist label.check { display: flex; flex-direction: row; align-items: center; gap: .625rem; margin: 0; padding: .5rem .125rem; border-bottom: 1px solid var(--line); font-size: .875rem; font-weight: 400; color: var(--ink); cursor: pointer; }
+.plan-hlist label.check:last-child { border-bottom: 0; }
+.plan-hlist label.check input[type=checkbox] { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--brand); }
+.plan-hlist label.check .grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-hlist label.check .xs { flex: none; margin-left: .5rem; }
+.pfo-ed-card .grid2 { gap: .5rem; }
+.pfo-ed-card > .row.gap { gap: .375rem; }
+.pfo-ed-card .amt-in.sm { padding: 0 .5rem; }
+@media (max-width: 400px) { .pfo-ed-card .amt-in.sm { width: 5.5rem !important; } .pfo-ed-card .icon-btn { width: 2rem; height: 2rem; } }
