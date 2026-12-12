@@ -1076,3 +1076,5 @@ svg.pie .arc { cursor: pointer; transition: opacity .15s; } svg.pie:hover .arc:n
 .pfo-hcard .sq { display: inline-block; width: .625rem; height: .625rem; border-radius: 3px; vertical-align: middle; }
 .alc-by { margin: .75rem 0 .875rem; }
 .alc .alert { margin-bottom: 0; }
+.pfo-lg { transition: opacity .18s; } .donut-box.hl .pfo-lg:not(.on) { opacity: .35; }
+.pfo-pie.donut-box { display: block; }
