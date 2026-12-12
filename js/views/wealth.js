@@ -195,7 +195,7 @@ function portfolioAlloc(el) {
       <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${withT.map(r => `<span class="row xs tgt-leg" data-k="${esc(k(r))}" style="gap:.375rem"><span class="sq" style="background:${r.color}"></span><span class="muted">${esc(r.name)}</span><b>${pct(r.tgt)}</b></span>`).join('')}</div></div>
       ${Math.abs(tSum - 100) > 0.01 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${Math.round(tSum * 10) / 10}% — make them 100%.</p>` : ''}`
     : '<p class="muted small">No targets yet. Tap Edit to name your portfolios (e.g. INDIA STOCK, US STOCK, GOLD) and give each a target %.</p>'}</section>
-  <section class="panel"><h3 style="margin-bottom:.75rem">Current allocation</h3>
+  <section class="panel"><div class="row between" style="margin-bottom:.75rem"><h3>Current allocation</h3><button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
     ${total ? `${withT.length ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} portfolio${off.length > 1 ? 's are' : ' is'} off by over ${pct(thr)}.` : 'Balanced. Every portfolio is within ' + pct(thr) + ' of its target.'}</span></div>` : ''}
     <div class="donut-box">${donut(rows.map(r => ({ label: r.name, value: r.val, color: r.color, key: k(r) })), inr(total), 'Total')}
     <div style="margin-top:.75rem">${rows.filter(r => r.val > 0).map(r => `<div class="legend-row" data-k="${esc(k(r))}"><span class="sq" style="background:${r.color}"></span><span class="grow truncate">${esc(r.name)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.val)}</span></div>`).join('')}</div></div>
