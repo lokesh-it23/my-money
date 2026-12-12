@@ -1074,3 +1074,5 @@ svg.pie .arc { cursor: pointer; transition: opacity .15s; } svg.pie:hover .arc:n
 .pfo-hgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin-top: .5rem; }
 .pfo-hgrid p { margin: .125rem 0 0; font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .pfo-hcard .sq { display: inline-block; width: .625rem; height: .625rem; border-radius: 3px; vertical-align: middle; }
+.alc-by { margin: .75rem 0 .875rem; }
+.alc .alert { margin-bottom: 0; }

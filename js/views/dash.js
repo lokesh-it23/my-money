@@ -3,7 +3,7 @@
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as PF from '../portfolios.js';
-import { inr, pct, esc, barChart, lineChart, donut, CLASS_COLORS, niceDate } from '../ui.js';
+import { inr, pct, esc, barChart, lineChart, pie, CLASS_COLORS, niceDate } from '../ui.js';
 import { icon } from '../icons.js';
 
 /** [key, name, what it shows, on by default, top area?] */
@@ -53,14 +53,14 @@ function cashflow() {
 function alloc() {
   const { by, total } = C.allocation(); if (!total) return `<section class="card">${head('Asset allocation', '#/wealth?tab=allocation')}<p class="muted small">Add holdings to see your mix.</p></section>`;
   const t = S.settingJSON('allocation_targets', {}), rows = Object.entries(by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  return `<section class="card">${head('Asset allocation', '#/wealth?tab=allocation&view=asset', 'Rebalance →')}
-    <div class="dash-alloc"><div class="donut-box" style="max-width:9.5rem">${donut(rows.map(([k, v]) => ({ label: k, value: v, color: CLASS_COLORS[k] || '#64748b' })), inr(total), 'Total')}</div>
+  return `<section class="card">${head('Asset allocation', '#/wealth?tab=allocation&view=asset&by=class', 'Details →')}
+    <div class="dash-alloc"><div style="width:9.5rem;flex:none">${pie(rows.map(([k, v]) => ({ label: k, value: v, color: CLASS_COLORS[k] || '#64748b' })), 'Asset allocation')}</div>
     <div class="grow">${rows.map(([k, v]) => { const tg = Number(t[k]) || 0, d = v / total - tg / 100; return `<div class="legend-row"><span class="sq" style="background:${CLASS_COLORS[k] || '#64748b'}"></span><span class="grow truncate">${esc(k)}</span><span class="p">${pct(v / total, 1)}</span>${tg ? `<span class="xs ${Math.abs(d) <= .05 ? 'muted' : d > 0 ? 'amber' : 'blue'}" style="width:3.25rem;text-align:right">${d >= 0 ? '+' : '−'}${(Math.abs(d) * 100).toFixed(0)}%</span>` : ''}</div>`; }).join('')}
       ${Object.keys(t).length ? '<p class="xs muted" style="margin:.375rem 0 0">± is how far each class is from your target.</p>' : ''}</div></div></section>`;
 }
 function portfolios() {
   const P = PF.summary(); if (!P.rows.length) return '';
-  return `<section class="card">${head('Portfolios', '#/wealth?tab=allocation&view=geography', 'Edit →')}
+  return `<section class="card">${head('Portfolios', '#/wealth?tab=allocation&view=asset&by=portfolio', 'Details →')}
     ${P.rows.sort((a, b) => b.val - a.val).map(x => `<div class="dash-pf"><div class="row between"><b class="small truncate">${esc(x.name)}</b><span class="small">${inr(x.val)} <span class="xs ${x.pl >= 0 ? 'pos' : 'neg'}">${x.pl >= 0 ? '+' : '−'}${inr(Math.abs(x.pl))} (${x.inv ? pct(x.pl / x.inv, 1) : '—'})</span></span></div>
       <div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${x.share * 100}%" data-tip="${esc(x.name)}: ${pct(x.share, 1)}"></span>${x.t != null ? `<i class="tick" style="left:${x.t * 100}%" data-tip="Target ${pct(x.t)}"></i>` : ''}</div>
       <div class="row between xs muted" style="margin-top:.25rem"><span>Invested ${inr(x.inv)}</span><span>${pct(x.share, 1)}${x.t != null ? ` of ${pct(x.t)} target` : ''}</span></div></div>`).join('')}</section>`;
