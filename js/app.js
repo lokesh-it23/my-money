@@ -188,7 +188,11 @@ function signOut() {
 // Data changed while a sheet is open → redraw once it closes. Redrawing when nothing changed made the page flicker as sheets closed.
 let stale = false, pushT = 0;
 S.onChange(() => { clearTimeout(pushT); pushT = setTimeout(pushNow, 1500); });   // phone notifications follow the data
-S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap')) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } else { stale = true; renderStatus(); } });
+// Data changed (a sync, a price or rate refresh…): redraw the page — but never while you're typing in it, so a
+// background update can't wipe what you entered; the redraw waits until you leave the field.
+const typing = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main'); };
+document.addEventListener('focusout', () => setTimeout(() => { if (stale && !typing() && !document.querySelector('.sheet-wrap') && document.getElementById('main')) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } }, 0));
+S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap') && !typing()) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } else { stale = true; renderStatus(); } });
 window.addEventListener('mm:route', () => {
   document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
   render(); scrollTo(0, 0);

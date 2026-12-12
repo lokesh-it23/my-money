@@ -232,8 +232,15 @@ let tipEl = null;
 function showTip(target) {
   tipEl ||= Object.assign(document.createElement('div'), { className: 'chart-tip' });
   if (!tipEl.isConnected) document.body.appendChild(tipEl);
-  const [label, ...rest] = target.dataset.tip.split(': ');
-  tipEl.innerHTML = rest.length ? `<span>${esc(label)}</span><b>${esc(rest.join(': '))}</b>` : `<b>${esc(label)}</b>`;
+  const tip = target.dataset.tip, parts = tip.split(' | ');
+  if (parts.length > 1) {                                   // "Title | Key: value | Key: value" → a small table
+    tipEl.innerHTML = `<b class="tt-h">${esc(parts[0])}</b>${parts.slice(1).map(p => { const [k, ...v] = p.split(': '); return `<span class="tt-r"><span>${esc(k)}</span><b>${esc(v.join(': '))}</b></span>`; }).join('')}`;
+    tipEl.classList.add('multi');
+  } else {
+    const [label, ...rest] = tip.split(': ');
+    tipEl.innerHTML = rest.length ? `<span>${esc(label)}</span><b>${esc(rest.join(': '))}</b>` : `<b>${esc(label)}</b>`;
+    tipEl.classList.remove('multi');
+  }
   const svg = target.ownerSVGElement;
   if (!svg || target.classList.contains('arc')) {          // HTML bars, legend rows and donut slices
     document.querySelectorAll('.hover').forEach(n => n.classList.remove('hover'));

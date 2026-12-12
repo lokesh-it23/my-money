@@ -1093,3 +1093,19 @@ svg.pie .arc { cursor: pointer; transition: opacity .15s; } svg.pie:hover .arc:n
 .pfo-ed-card > .row.gap { gap: .375rem; }
 .pfo-ed-card .amt-in.sm { padding: 0 .5rem; }
 @media (max-width: 400px) { .pfo-ed-card .amt-in.sm { width: 5.5rem !important; } .pfo-ed-card .icon-btn { width: 2rem; height: 2rem; } }
+/* ── Calculators ─────────────────────────────────────────── */
+@media (min-width: 1024px) { .calc-grid { display: grid; grid-template-columns: minmax(20rem, 26rem) 1fr; gap: 1rem; align-items: start; } .calc-grid > * { margin: 0; } }
+.calc-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .75rem; } .calc-form > .seg, .calc-form > p, .calc-form > .row, .calc-form > .btn { grid-column: 1 / -1; }
+@media (max-width: 360px) { .calc-form { grid-template-columns: 1fr; } }
+.rchart { margin: 0; } .rchart figcaption { display: flex; flex-direction: column; gap: .125rem; margin-bottom: .5rem; } .rchart figcaption span { font-size: .75rem; color: var(--muted); }
+.rc-svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.rc-svg .cg { stroke: var(--line); stroke-width: 1; } .rc-svg .ct { font-size: 10px; fill: var(--muted); } .rc-svg .ct.strong { font-weight: 700; font-size: 10.5px; }
+.rc-svg .hit-col { cursor: crosshair; } .rc-svg .hit-col.hover { fill: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rc-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .75rem; margin-top: .5rem; } .rc-legend > span { display: inline-flex; align-items: center; gap: .375rem; }
+.rc-legend i { display: inline-block; width: .875rem; height: .625rem; border-radius: 2px; }
+.rc-note { font-size: .8125rem; margin: .5rem 0 0; padding: .5rem .625rem; border-radius: 8px; background: color-mix(in srgb, #d97706 9%, var(--card)); }
+.rc-split { margin-top: .75rem; } .rc-bar { display: flex; height: .75rem; border-radius: 99px; overflow: hidden; margin-bottom: .375rem; } .rc-split i { display: inline-block; width: .5rem; height: .5rem; border-radius: 2px; margin-right: .25rem; }
+.rc-split .row { gap: .5rem; flex-wrap: wrap; }
+.rc-table { margin-top: .75rem; } .rc-table summary { cursor: pointer; font-size: .875rem; font-weight: 600; padding: .25rem 0; } .rc-table .tbl-wrap { max-height: 22rem; overflow: auto; display: block !important; }
+.chart-tip.multi { min-width: 11rem; text-align: left; } .chart-tip .tt-h { display: block; margin-bottom: .25rem; } .chart-tip .tt-r { display: flex; justify-content: space-between; gap: 1rem; font-size: .75rem; } .chart-tip .tt-r b { font-weight: 600; }
+.calc-form { align-items: end; } .calc-form label { margin-bottom: .25rem; }
