@@ -41,3 +41,10 @@ export function summary(assets = C.activeAssets().filter(a => a.asset_type !== '
   for (const x of rows) { x.share = total ? x.val / total : 0; x.pl = x.val - x.inv; x.t = x.target === '' || x.target == null ? null : Number(x.target) / 100; x.gapAmt = x.t == null ? 0 : x.t * total - x.val; }
   return { rows: rows.filter(x => x.items.length || x.t), total, inv, targets: rows.some(x => x.t != null) };
 }
+
+/** "holdings in India", "Commodities holdings + 2 picked"… for the portfolio sheet. */
+export function describe(p) {
+  const n = (p.ids || []).length, picked = n ? `${n} holding${n > 1 ? 's' : ''} you picked` : '';
+  const rule = p.by === 'geo' ? (p.v === '*abroad' ? 'holdings outside India' : `holdings in ${p.v}`) : p.by === 'class' ? `${p.v} holdings` : p.by === 'type' ? `${p.v} holdings` : p.by === 'tag' ? `holdings tagged “${p.v}”` : '';
+  return [rule, picked].filter(Boolean).join(' plus ') || 'nothing yet';
+}

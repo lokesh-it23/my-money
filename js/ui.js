@@ -45,9 +45,9 @@ export function toast(msg, kind = '') {
 }
 
 /** Bottom sheet (mobile-style modal). Returns { el, close }. */
-export function sheet(title, bodyHtml, { onMount, center = false, sub = '' } = {}) {
+export function sheet(title, bodyHtml, { onMount, center = false, sub = '', wide = false } = {}) {
   const wrap = document.createElement('div');
-  wrap.className = 'sheet-wrap' + (center ? ' center' : '');
+  wrap.className = 'sheet-wrap' + (center ? ' center' : '') + (wide ? ' wide' : '');
   wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <div class="sheet-head"><h2>${esc(title)}</h2>${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}<button class="icon-btn" data-close aria-label="Close"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div class="sheet-body">${bodyHtml}</div></div>`;
@@ -141,8 +141,10 @@ export function stackChart(bars, { h = 170, fmt = v => inr(v), every = 1 } = {})
 }
 
 /** Column chart. bars: [{label, value}] */
-export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr(v), every = 1, thin = .64 } = {}) {
-  const w = 360, pad = { l: 44, r: 4, t: 8, b: 20 };
+/** Wider drawing on big screens, so labels stay normal size instead of being blown up with the card. */
+const chartW = () => (typeof innerWidth === 'number' && innerWidth >= 900 ? 640 : 360);
+export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr(v), every = 1, thin = .64, w = chartW() } = {}) {
+  const pad = { l: 44, r: 4, t: 8, b: 20 };
   const max = Math.max(1, ...bars.map(b => b.value));
   const bw = (w - pad.l - pad.r) / bars.length;
   const y = v => pad.t + (1 - v / max) * (h - pad.t - pad.b);
@@ -155,6 +157,22 @@ export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr
 }
 
 /** Donut. parts: [{label, value, color}] */
+/** A full pie with the % written on each slice, like a Google Sheets pie chart. parts: [{label, value, color, key?}] */
+export function pie(parts, title = '') {
+  const list = parts.filter(p => p.value > 0), total = list.reduce((s, p) => s + p.value, 0);
+  if (!total) return '';
+  const R = 76, cx = 80, cy = 80; let a = -Math.PI / 2;
+  const P = (rad, ang) => `${(cx + rad * Math.cos(ang)).toFixed(2)},${(cy + rad * Math.sin(ang)).toFixed(2)}`;
+  const body = list.length === 1
+    ? `<circle class="arc" cx="${cx}" cy="${cy}" r="${R}" fill="${list[0].color}" data-k="${esc(list[0].key || list[0].label)}" data-tip="${esc(list[0].label)}: 100%"></circle><text x="${cx}" y="${cy + 4}" text-anchor="middle" class="pie-l">100%</text>`
+    : list.map(p => {
+      const f = p.value / total, a2 = a + f * Math.PI * 2, large = f > 0.5 ? 1 : 0, mid = (a + a2) / 2;
+      const d = `M${cx},${cy}L${P(R, a)}A${R},${R} 0 ${large} 1 ${P(R, a2)}Z`; a = a2;
+      const lab = f >= 0.045 ? `<text x="${(cx + R * 0.62 * Math.cos(mid)).toFixed(1)}" y="${(cy + R * 0.62 * Math.sin(mid) + 3.5).toFixed(1)}" text-anchor="middle" class="pie-l">${(f * 100).toFixed(1)}%</text>` : '';
+      return `<path class="arc" d="${d}" fill="${p.color}" stroke="var(--card)" stroke-width="1.2" data-k="${esc(p.key || p.label)}" data-tip="${esc(p.label)}: ${esc(inr(p.value))} · ${(f * 100).toFixed(1)}%"></path>${lab}`;
+    }).join('');
+  return `<svg viewBox="0 0 160 160" class="pie" role="img" aria-label="${esc(title || 'Pie chart')}">${body}</svg>`;
+}
 export function donut(parts, centerTop = '', centerBottom = '') {
   const total = parts.reduce((s, p) => s + p.value, 0) || 1;
   let a = -Math.PI / 2; const R = 72, r = 54, cx = 80, cy = 80;
