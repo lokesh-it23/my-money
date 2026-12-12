@@ -5,7 +5,7 @@ export const GOOGLE_CLIENT_ID = '846923114987-mhhmjs30q0e5ulou3gikabh2mddnotu3.a
 
 export const APP_NAME = 'Finora';
 /** Must match CACHE in sw.js — bumped with every release, so open pages notice an update. */
-export const APP_VERSION = 'finora-v35';
+export const APP_VERSION = 'finora-v36';
 export const SHEET_TITLE = 'Finora – Data';
 
 // The app tags its sheet with this Drive property so it can find it again

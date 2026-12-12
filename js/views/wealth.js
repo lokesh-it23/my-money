@@ -170,77 +170,60 @@ function assetAlloc(el) {
   } });
 }
 
-/** Portfolio allocation, in the same style as asset allocation: targets, current split (hover a slice or row to focus
- *  it), target vs actual with how much to add or reduce, and plain-language advice — then the invested / current / P&L table. */
-const pfUI2 = { open: new Set() };
+/** Portfolio allocation — your "MY OVERALL PORTFOLIO" sheet in one card, nothing shown twice: pie (hover to focus),
+ *  totals and the "target amount to be invested · time left" line, then one table with invested, current, P&L,
+ *  allocation and target (± and how much to add or reduce). One Edit for everything; tap a portfolio for its own sheet. */
+const pfColor = (i, x) => x.id === '' ? '#94a3b8' : PALETTE[i % PALETTE.length];
+/** "10 Months, 9 Days" like DATEDIF(TODAY(), date, "M") & DATEDIF(…, "MD"). */
+function monthsDays(date) {
+  const a = new Date(C.today() + 'T00:00:00Z'), b = new Date(date + 'T00:00:00Z'); if (!(b > a)) return 'date passed';
+  let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth(); if (b.getUTCDate() < a.getUTCDate()) m--;
+  const mid = new Date(a); mid.setUTCMonth(mid.getUTCMonth() + m); const d = Math.round((b - mid) / 864e5);
+  return `${m} Month${m === 1 ? '' : 's'}, ${d} Day${d === 1 ? '' : 's'}`;
+}
 function portfolioAlloc(el) {
   const P = PF.summary(C.activeAssets().filter(a => a.asset_type !== 'Loan Given' && !a.exclude_allocation));
-  const thr = (Number(S.setting('rebalance_threshold')) || 5) / 100, total = P.total;
-  const rows = P.rows.sort((a, b) => b.val - a.val).map((x, i) => ({ ...x, color: pfColor(i, x), act: total ? x.val / total : 0, tgt: x.t ?? 0, has: x.t != null }))
-    .map(r => ({ ...r, gap: r.act - r.tgt, diff: r.tgt * total - r.val }));
-  const withT = rows.filter(r => r.has), tSum = withT.reduce((s, r) => s + r.tgt * 100, 0);
-  const off = withT.filter(r => Math.abs(r.gap) > thr);
+  const thr = (Number(S.setting('rebalance_threshold')) || 5) / 100, total = P.total, inv = P.inv, pl = total - inv;
+  const goal = S.settingJSON('pf_goal', {}), gAmt = Number(goal.amount) || 0;
+  const rows = P.rows.sort((a, b) => b.val - a.val).map((x, i) => ({ ...x, color: pfColor(i, x), act: total ? x.val / total : 0 }))
+    .map(r => ({ ...r, has: r.t != null, gap: r.t == null ? 0 : r.act - r.t, diff: r.t == null ? 0 : r.t * total - r.val }));
+  const withT = rows.filter(r => r.has), tSum = withT.reduce((s, r) => s + r.t * 100, 0), off = withT.filter(r => Math.abs(r.gap) > thr);
   const over = [...withT].sort((a, b) => b.gap - a.gap)[0], under = [...withT].sort((a, b) => a.gap - b.gap)[0];
-  const gapTone = r => Math.abs(r.gap) <= thr ? 'g' : r.gap > 0 ? 'r' : Math.abs(r.gap) > 0.2 ? 'r' : 'a';
-  const sgn = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%';
-  const k = r => 'p:' + r.id;
-  const drillPf = r => { const items = [...r.items].sort((a, b) => C.assetValue(b) - C.assetValue(a)); if (!items.length) return '<div class="tva-sub"><p class="xs muted">Nothing in this portfolio yet.</p></div>';
-    const cols = shades(r.color.length === 7 ? r.color : '#64748b', items.length), sum = items.reduce((s, a) => s + C.assetValue(a), 0);
-    return `<div class="tva-sub drill"><div class="donut-box">${donut(items.map((a, i) => ({ label: a.name, value: C.assetValue(a), color: cols[i], key: 'h:' + a.id })), inr(sum), esc(r.name))}
-      <div class="drill-list">${items.map((a, i) => `<div class="legend-row" data-k="h:${a.id}" data-asset="${a.id}"><span class="sq" style="background:${cols[i]}"></span><span class="grow truncate">${esc(a.name)}</span><span class="p">${pct(C.assetValue(a) / (sum || 1), 1)}</span><span class="v">${inr(C.assetValue(a))}</span></div>`).join('')}</div></div>
-      <p class="xs muted" style="margin-top:.5rem">% of ${esc(r.name)} · ${pct(r.act, 1)} of your portfolio. Tap a holding to open it.</p></div>`; };
-  el.innerHTML = `
-  <section class="panel"><div class="row between" style="margin-bottom:1rem"><h3>Target allocation</h3><button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
-    ${withT.length ? `<div class="donut-box tgt-box"><div class="split tall">${withT.map(r => `<span data-k="${esc(k(r))}" style="flex:${r.tgt};background:${r.color}"></span>`).join('')}</div>
-      <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${withT.map(r => `<span class="row xs tgt-leg" data-k="${esc(k(r))}" style="gap:.375rem"><span class="sq" style="background:${r.color}"></span><span class="muted">${esc(r.name)}</span><b>${pct(r.tgt)}</b></span>`).join('')}</div></div>
-      ${Math.abs(tSum - 100) > 0.01 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${Math.round(tSum * 10) / 10}% — make them 100%.</p>` : ''}`
-    : '<p class="muted small">No targets yet. Tap Edit to name your portfolios (e.g. INDIA STOCK, US STOCK, GOLD) and give each a target %.</p>'}</section>
-  <section class="panel"><div class="row between" style="margin-bottom:.75rem"><h3>Current allocation</h3><button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
-    ${total ? `${withT.length ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} portfolio${off.length > 1 ? 's are' : ' is'} off by over ${pct(thr)}.` : 'Balanced. Every portfolio is within ' + pct(thr) + ' of its target.'}</span></div>` : ''}
-    <div class="donut-box">${donut(rows.map(r => ({ label: r.name, value: r.val, color: r.color, key: k(r) })), inr(total), 'Total')}
-    <div style="margin-top:.75rem">${rows.filter(r => r.val > 0).map(r => `<div class="legend-row" data-k="${esc(k(r))}"><span class="sq" style="background:${r.color}"></span><span class="grow truncate">${esc(r.name)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.val)}</span></div>`).join('')}</div></div>
-    <div class="tva"><h3 style="margin-bottom:.25rem">Target vs Actual</h3>
-      ${rows.map(r => `<div class="tva-row" data-tva="${esc(r.id)}"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted' + (pfUI2.open.has(r.id) ? ' rot' : ''))}<span class="sq" style="background:${r.color}"></span><span style="font-weight:500">${esc(r.name)}</span>
-        <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b>${r.has ? `<span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span>` : '<span class="xs muted">no target</span>'}</span></div>
-        <div style="margin:.25rem 0 0 1.625rem">${!r.has ? '' : Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.val)})</span></div>
-        ${pfUI2.open.has(r.id) ? drillPf(r) : ''}</div>`).join('')}
-    </div>` : '<p class="muted small">Add holdings to see your allocation.</p>'}</section>
-  ${total && withT.length ? `<section class="panel"><h3 class="row" style="gap:.5rem">${icon('target', 'icon-svg i16')} Insights</h3>
-    ${over.gap > 0.02 ? `<div class="insight a">${icon('bulb')}<div><b>Trim ${esc(over.name)}</b><p>You planned ${pct(over.tgt)} but it's ${pct(over.act, 1)} now (overweight by ${(over.gap * 100).toFixed(1)}%). Reducing ${inr(-over.diff)} brings it back to target.</p></div></div>` : ''}
-    ${under.gap < -0.02 ? `<div class="insight">${icon('bulb')}<div><b>Boost ${esc(under.name)}</b><p>You planned ${pct(under.tgt)} but it's ${pct(under.act, 1)} now (underweight by ${(-under.gap * 100).toFixed(1)}%). Adding ${inr(under.diff)} closes the gap.</p></div></div>
-      <div class="insight">${icon('bulb')}<div><b>Next investment</b><p>Route your next SIP or lump-sum to ${esc(under.name)} for the biggest impact on balance.</p></div></div>` : ''}
-    ${withT.filter(r => Math.abs(r.gap) <= 0.02).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.name)} on target</b><p>Within your target range.</p></div></div>`).join('')}</section>` : ''}
-  ${portfolioTable(P)}`;
+  const tone = r => Math.abs(r.gap) <= thr ? 'g' : r.gap > 0 ? 'r' : 'a';
+  const sg = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%', money = x => (x >= 0 ? '+' : '−') + inr(Math.abs(x));
+  const act = r => !r.has ? '' : Math.abs(r.gap) <= 0.005 ? '<span class="xs pos">on target</span>' : r.diff > 0 ? `<span class="xs blue">add ${inr(r.diff)}</span>` : `<span class="xs amber">reduce ${inr(-r.diff)}</span>`;
+  const editBtn = `<button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i14')} Edit</button>`;
   el.onclick = e => {
     if (e.target.closest('[data-pfedit]')) return portfolioEditor(() => portfolioAlloc(el));
-    const as = e.target.closest('.tva-sub [data-asset]')?.dataset.asset; if (as) return openAssetDetail(as);
-    if (e.target.closest('.tva-sub')) return;
-    const tv = e.target.closest('[data-tva]')?.dataset.tva; if (tv != null) { pfUI2.open.has(tv) ? pfUI2.open.delete(tv) : pfUI2.open.add(tv); return portfolioAlloc(el); }
     const pf = e.target.closest('[data-pf]')?.dataset.pf; if (pf != null) return portfolioSheet(pf, () => portfolioAlloc(el));
   };
-}
-/** Your portfolios (editable), like an "overall portfolio" sheet: a pie of how your money is split, then invested,
- *  value now, P&L, share and the gap to each target. Tap a portfolio for its own sheet. */
-const pfColor = (i, x) => x.id === '' ? '#94a3b8' : PALETTE[i % PALETTE.length];
-function portfolioTable(P) {
-  if (!P.rows.length) return '';
-  const rows = P.rows.sort((a, b) => b.val - a.val), sgn = x => (x >= 0 ? '+' : '−');
-  const tgt = x => x.t == null ? '<span class="muted">—</span>' : `${pct(x.t)}<span class="xs ${Math.abs(x.gapAmt) < P.total * 0.005 ? 'pos' : x.gapAmt > 0 ? 'blue' : 'amber'}" style="display:block">${Math.abs(x.gapAmt) < P.total * 0.005 ? 'on target' : x.gapAmt > 0 ? `add ${inr(x.gapAmt)}` : `reduce ${inr(-x.gapAmt)}`}</span>`;
-  const line = (x, i) => `<tr data-pf="${esc(x.id)}" class="tap"><td><span class="sq" style="background:${pfColor(i, x)}"></span> ${esc(x.name)} <span class="xs muted">${x.items.length}</span></td><td>${inr(x.inv)}</td><td>${inr(x.val)}</td>
-    <td class="${x.pl >= 0 ? 'pos' : 'neg'}">${sgn(x.pl)}${inr(Math.abs(x.pl))}<span class="xs" style="display:block">${x.inv ? pct(x.pl / x.inv, 1) : '—'}</span></td><td>${pct(x.share, 1)}</td>${P.targets ? `<td>${tgt(x)}</td>` : ''}</tr>`;
-  const pl = P.total - P.inv;
-  return `<section class="card"><div class="row between base"><h2>Invested, current &amp; P&amp;L</h2><button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i14')} Edit</button></div>
-    <div class="pfo-top"><div class="pfo-pie donut-box"><p class="label" style="text-align:center;margin:0 0 .375rem">Portfolio allocation</p>${pie(rows.map((x, i) => ({ label: x.name, value: x.val, color: pfColor(i, x), key: 'pf' + x.id })), 'Portfolio allocation')}
-      <div class="pfo-legend">${rows.map((x, i) => `<span class="pfo-lg" data-k="pf${esc(x.id)}"><span class="sq" style="background:${pfColor(i, x)}"></span>${esc(x.name)}</span>`).join('')}</div></div>
-    <div class="pfo-kpis"><div><span class="label">Total invested</span><p class="val">${inr(P.inv)}</p></div><div><span class="label">Total current</span><p class="val">${inr(P.total)}</p></div>
-      <div><span class="label">Profit / loss</span><p class="val ${pl >= 0 ? 'pos' : 'neg'}">${sgn(pl)}${inr(Math.abs(pl))} <small>${P.inv ? pct(pl / P.inv, 1) : ''}</small></p></div></div></div>
-    <div class="tbl-wrap"><table class="pfo-tbl"><thead><tr><th>Portfolio</th><th>Invested</th><th>Current</th><th>P&amp;L</th><th>Allocation</th>${P.targets ? '<th>Target</th>' : ''}</tr></thead><tbody>
-    ${rows.map(line).join('')}
-    <tr class="tot"><td>Overall</td><td>${inr(P.inv)}</td><td>${inr(P.total)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${sgn(pl)}${inr(Math.abs(pl))}<span class="xs" style="display:block">${P.inv ? pct(pl / P.inv, 1) : '—'}</span></td><td>100%</td>${P.targets ? '<td></td>' : ''}</tr></tbody></table></div>
-    <div class="pfo-list">${rows.map((x, i) => `<div class="dash-pf tap" data-pf="${esc(x.id)}"><div class="row between"><b class="small"><span class="sq" style="background:${pfColor(i, x)}"></span> ${esc(x.name)} <span class="xs muted">${x.items.length}</span></b><b class="small">${inr(x.val)} ${icon('chevr', 'icon-svg i12 muted')}</b></div>
-      <div class="row between xs" style="margin-top:.25rem"><span class="muted">Invested ${inr(x.inv)}</span><span class="${x.pl >= 0 ? 'pos' : 'neg'}">${sgn(x.pl)}${inr(Math.abs(x.pl))} (${x.inv ? pct(x.pl / x.inv, 1) : '—'})</span></div>
-      <div class="row between xs muted" style="margin-top:.25rem"><span>${pct(x.share, 1)} of total</span>${x.t != null ? `<span>target ${tgt(x).replace('display:block', 'display:inline;margin-left:.375rem')}</span>` : ''}</div></div>`).join('')}</div>
-    <p class="xs muted" style="margin:.625rem 0 0">Foreign holdings count at the rupee rate you paid, so their P&amp;L includes the currency move. Tap a portfolio to see its holdings.</p></section>`;
+  if (!total) { el.innerHTML = `<section class="card"><div class="row between base"><h2>Portfolio allocation</h2>${editBtn}</div><p class="muted small">Add holdings to see your portfolios.</p></section>`; return; }
+  el.innerHTML = `<section class="card"><div class="row between base"><h2>Portfolio allocation</h2>${editBtn}</div>
+    ${withT.length ? `<div class="alert ${off.length ? '' : 'ok'}" style="margin-top:.75rem">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing: ${off.map(r => esc(r.name)).join(', ')} ${off.length > 1 ? 'are' : 'is'} more than ${pct(thr)} away from target.` : `Balanced. Every portfolio is within ${pct(thr)} of its target.`}</span></div>` : ''}
+    ${withT.length && Math.abs(tSum - 100) > 0.01 ? `<p class="neg small" style="margin:.5rem 0 0">Targets add up to ${Math.round(tSum * 10) / 10}%. Make them 100%.</p>` : ''}
+    <div class="pfo-top"><div class="pfo-pie donut-box"><p class="label" style="text-align:center;margin:0 0 .375rem">Portfolio allocation</p>${pie(rows.map(r => ({ label: r.name, value: r.val, color: r.color, key: 'pf' + r.id })), 'Portfolio allocation')}
+      <div class="pfo-legend">${rows.map(r => `<span class="pfo-lg" data-k="pf${esc(r.id)}"><span class="sq" style="background:${r.color}"></span>${esc(r.name)}</span>`).join('')}</div></div>
+    <div class="pfo-kpis"><div><span class="label">Total invested</span><p class="val">${inr(inv)}</p></div><div><span class="label">Total current</span><p class="val">${inr(total)}</p></div>
+      <div><span class="label">Profit / loss</span><p class="val ${pl >= 0 ? 'pos' : 'neg'}">${money(pl)} <small>${inv ? pct(pl / inv, 1) : ''}</small></p></div>
+      ${gAmt ? `<div><span class="label">Target amount to be invested</span><p class="val">${inr(Math.max(0, gAmt - inv))}<small> of ${inr(gAmt)}</small></p></div>${goal.date ? `<div><span class="label">Time left</span><p class="val" style="font-size:1rem">${esc(monthsDays(goal.date))}</p></div>` : ''}`
+        : '<div><span class="label">Investment target</span><p class="small muted" style="margin:.25rem 0 0">Set an amount and date in Edit</p></div>'}</div></div>
+    <div class="tbl-wrap"><table class="pfo-tbl"><thead><tr><th>Portfolio</th><th>Invested</th><th>Current</th><th>P&amp;L</th><th>Allocation</th>${withT.length ? '<th>Target</th><th>±</th>' : ''}</tr></thead><tbody>
+      ${rows.map(r => `<tr data-pf="${esc(r.id)}" class="tap"><td><span class="sq" style="background:${r.color}"></span> ${esc(r.name)} <span class="xs muted">${r.items.length}</span></td><td>${inr(r.inv)}</td><td>${inr(r.val)}</td>
+        <td class="${r.pl >= 0 ? 'pos' : 'neg'}">${money(r.pl)}<span class="xs" style="display:block">${r.inv ? pct(r.pl / r.inv, 1) : '—'}</span></td><td>${pct(r.act, 1)}</td>
+        ${withT.length ? `<td>${r.has ? pct(r.t) : '<span class="muted">—</span>'}</td><td>${r.has ? `<span class="gap-pill ${tone(r)}">${sg(r.gap)}</span><span style="display:block">${act(r)}</span>` : ''}</td>` : ''}</tr>`).join('')}
+      <tr class="tot"><td>Overall</td><td>${inr(inv)}</td><td>${inr(total)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></td><td>100%</td>${withT.length ? `<td>${Math.round(tSum * 10) / 10}%</td><td></td>` : ''}</tr></tbody></table></div>
+    <div class="pfo-list">${rows.map(r => `<div class="dash-pf tap" data-pf="${esc(r.id)}"><div class="row between"><b class="small"><span class="sq" style="background:${r.color}"></span> ${esc(r.name)} <span class="xs muted">${r.items.length}</span></b><b class="small">${inr(r.val)} ${icon('chevr', 'icon-svg i12 muted')}</b></div>
+      <div class="row between xs" style="margin-top:.25rem"><span class="muted">Invested ${inr(r.inv)}</span><span class="${r.pl >= 0 ? 'pos' : 'neg'}">${money(r.pl)} (${r.inv ? pct(r.pl / r.inv, 1) : '—'})</span></div>
+      <div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${r.act * 100}%;background:${r.color}"></span>${r.has ? `<i class="tick" style="left:${r.t * 100}%" data-tip="Target ${pct(r.t)}"></i>` : ''}</div>
+      <div class="row between xs" style="margin-top:.25rem"><span class="muted">${pct(r.act, 1)}${r.has ? ` of ${pct(r.t)} target` : ' of total'}</span><span>${r.has ? `<span class="gap-pill ${tone(r)}">${sg(r.gap)}</span> ${act(r)}` : ''}</span></div></div>`).join('')}
+      <div class="row between small" style="padding-top:.625rem;border-top:2px solid var(--line);font-weight:700"><span>Overall</span><span>${inr(total)} <span class="xs ${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}</span></span></div></div>
+    <p class="xs muted" style="margin:.625rem 0 0">Foreign holdings count at the rupee rate you paid, so their P&amp;L includes the currency move. Tap a portfolio to see its holdings.</p></section>
+  ${withT.length ? `<section class="panel"><h3 class="row" style="gap:.5rem">${icon('target', 'icon-svg i16')} Insights</h3>
+    ${over.gap > 0.02 ? `<div class="insight a">${icon('bulb')}<div><b>Trim ${esc(over.name)}</b><p>You planned ${pct(over.t)} but it's ${pct(over.act, 1)} now (overweight by ${(over.gap * 100).toFixed(1)}%). Reducing ${inr(-over.diff)} brings it back to target.</p></div></div>` : ''}
+    ${under.gap < -0.02 ? `<div class="insight">${icon('bulb')}<div><b>Boost ${esc(under.name)}</b><p>You planned ${pct(under.t)} but it's ${pct(under.act, 1)} now (underweight by ${(-under.gap * 100).toFixed(1)}%). Adding ${inr(under.diff)} closes the gap.</p></div></div>
+      <div class="insight">${icon('bulb')}<div><b>Next investment</b><p>Route your next SIP or lump-sum to ${esc(under.name)} for the biggest impact on balance.</p></div></div>` : ''}
+    ${withT.filter(r => Math.abs(r.gap) <= 0.02).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.name)} on target</b><p>Within your target range.</p></div></div>`).join('')}
+    ${gAmt && gAmt > inv && goal.date ? `<div class="insight">${icon('bulb')}<div><b>To reach ${inr(gAmt)} invested</b><p>Invest about ${inr((gAmt - inv) / Math.max(1, C.monthsLeft(goal.date)))} a month for the next ${esc(monthsDays(goal.date))}.</p></div></div>` : ''}</section>` : ''}`;
 }
 /** One portfolio's own sheet: pie of its holdings, then name · invested · current · P&L · allocation, in the holding's
  *  currency and in rupees (like "Invested amount ($) / (₹)" in a US sheet), with the totals underneath. */
@@ -250,11 +233,11 @@ function portfolioSheet(id, onDone) {
   const curs = [...new Set(items.map(a => a.currency || 'INR'))], one = curs.length === 1 && curs[0] !== 'INR' ? curs[0] : null, foreign = items.some(a => (a.currency || 'INR') !== 'INR');
   const fx = (n, c) => `${c === 'INR' ? '₹' : c + ' '}${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
   const rows = items.map((a, i) => { const inv = C.assetInvested(a), val = C.assetValue(a), pl = val - inv, c = a.currency || 'INR';
-    return `<tr data-asset="${a.id}" class="tap"><td><span class="sq" style="background:${PALETTE[i % PALETTE.length]}"></span> ${esc(a.name)}</td>
+    return `<tr data-asset="${a.id}" class="tap"><td><span class="sq" style="background:${PALETTE[i % PALETTE.length]}"></span> ${esc(a.name)}</td><td class="xs muted" style="text-align:left">${esc(a.asset_type || '')}</td>
       ${foreign ? `<td>${c === 'INR' ? '<span class="muted">—</span>' : fx(a.invested, c)}</td>` : ''}<td>${inr(inv)}</td>${foreign ? `<td>${c === 'INR' ? '<span class="muted">—</span>' : fx(a.current_value, c)}</td>` : ''}<td>${inr(val)}</td>
       <td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></td><td>${pct(val / total, 1)}</td></tr>`; }).join('');
   const cards = items.map((a, i) => { const inv = C.assetInvested(a), val = C.assetValue(a), pl = val - inv, c = a.currency || 'INR';
-    return `<div class="pfo-hcard tap" data-asset="${a.id}"><div class="row between"><b class="small truncate"><span class="sq" style="background:${PALETTE[i % PALETTE.length]}"></span> ${esc(a.name)}</b><span class="small">${pct(val / total, 1)}</span></div>
+    return `<div class="pfo-hcard tap" data-asset="${a.id}"><div class="row between"><b class="small truncate"><span class="sq" style="background:${PALETTE[i % PALETTE.length]}"></span> ${esc(a.name)}<span class="xs muted" style="display:block;font-weight:400;margin-left:1rem">${esc(a.asset_type || '')}</span></b><span class="small">${pct(val / total, 1)}</span></div>
       <div class="pfo-hgrid"><div><span class="label">Invested</span><p>${c !== 'INR' ? `${fx(a.invested, c)}<span class="xs muted" style="display:block">${inr(inv)}</span>` : inr(inv)}</p></div>
         <div><span class="label">Current</span><p>${c !== 'INR' ? `${fx(a.current_value, c)}<span class="xs muted" style="display:block">${inr(val)}</span>` : inr(val)}</p></div>
         <div><span class="label">P&amp;L</span><p class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></p></div></div></div>`; }).join('');
@@ -265,8 +248,8 @@ function portfolioSheet(id, onDone) {
         ${one ? `<div><span class="label">Total current (${one})</span><p class="val">${fx(sumF('current_value'), one)}</p></div>` : ''}<div><span class="label">Total current (₹)</span><p class="val">${inr(x.val)}</p></div>
         <div><span class="label">Profit / loss</span><p class="val ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))} <small>${x.inv ? pct(pl / x.inv, 1) : ''}</small></p></div></div></div>
     <div class="pfo-hlist">${cards}</div>
-    <div class="tbl-wrap pfo-hwrap"><table class="pfo-tbl pfo-tbl-h"><thead><tr><th>Name</th>${foreign ? '<th>Invested</th>' : ''}<th>Invested (₹)</th>${foreign ? '<th>Current</th>' : ''}<th>Current (₹)</th><th>P&amp;L</th><th>Allocation</th></tr></thead>
-      <tbody>${rows}</tbody><tfoot><tr class="tot"><td>Total</td>${foreign ? `<td>${one ? fx(sumF('invested'), one) : ''}</td>` : ''}<td>${inr(x.inv)}</td>${foreign ? `<td>${one ? fx(sumF('current_value'), one) : ''}</td>` : ''}<td>${inr(x.val)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}</td><td>100%</td></tr></tfoot></table></div>`
+    <div class="tbl-wrap pfo-hwrap"><table class="pfo-tbl pfo-tbl-h"><thead><tr><th>Name</th><th style="text-align:left">Type</th>${foreign ? '<th>Invested</th>' : ''}<th>Invested (₹)</th>${foreign ? '<th>Current</th>' : ''}<th>Current (₹)</th><th>P&amp;L</th><th>Allocation</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr class="tot"><td>Total</td><td></td>${foreign ? `<td>${one ? fx(sumF('invested'), one) : ''}</td>` : ''}<td>${inr(x.inv)}</td>${foreign ? `<td>${one ? fx(sumF('current_value'), one) : ''}</td>` : ''}<td>${inr(x.val)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}</td><td>100%</td></tr></tfoot></table></div>`
     : '<p class="muted">No holdings in this portfolio yet. Edit it to pick holdings or change its rule.</p>'}
     <p class="xs muted" style="margin:.75rem 0 0">${x.id ? `Takes ${esc(PF.describe(x))}.` : 'Holdings that no portfolio takes.'} Tap a holding to open it.</p>
     <div class="row gap" style="margin-top:.75rem"><button class="btn ghost grow" data-close>Close</button><button class="btn grow" data-pfe>${icon('pencil', 'icon-svg i14')} Edit portfolios</button></div></div>`,
@@ -280,6 +263,7 @@ function portfolioSheet(id, onDone) {
 /** Create, rename, re-rule, re-target or remove portfolios. */
 function portfolioEditor(onDone) {
   let work = PF.list().map(p => ({ ...p, ids: [...(p.ids || [])] }));
+  const goalW = { ...S.settingJSON('pf_goal', {}) };
   const hold = C.activeAssets().filter(a => a.asset_type !== 'Loan Given').sort((a, b) => a.name.localeCompare(b.name));
   const classes = [...new Set([...ASSET_CLASSES, ...hold.map(a => a.category)])], types = [...new Set(hold.map(a => a.asset_type))].sort();
   const valueField = (p, i) => p.by === 'geo' ? `<select data-f="v" data-i="${i}">${[['*abroad', 'Anywhere outside India'], ...GEOGRAPHIES.map(g => [g, g])].map(([v, l]) => `<option value="${esc(v)}" ${p.v === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
@@ -295,13 +279,15 @@ function portfolioEditor(onDone) {
         <div class="plan-hlist">${hold.map(a => `<label class="check"><input type="checkbox" data-pick="${i}" value="${a.id}" ${p.ids.includes(a.id) ? 'checked' : ''}><span class="grow truncate">${esc(a.name)}</span><span class="xs muted">${esc(a.geography || 'India')}</span></label>`).join('')}</div></details>
     </div>`).join('')}</div>
     <button type="button" class="btn ghost full" data-add>${icon('plus', 'icon-svg i14')} Add a portfolio</button>
+    <div class="pfo-ed-card" style="margin-top:.75rem"><b class="small">Investment target (optional)</b><p class="xs muted" style="margin:.125rem 0 .5rem">How much you want to have invested in total, and by when. Shows the amount still to invest and the time left.</p>
+      <div class="grid2"><input data-g="amount" type="number" min="0" step="any" value="${esc(goalW.amount ?? '')}" placeholder="Amount, e.g. 50000" aria-label="Total amount to invest"><input data-g="date" type="date" value="${esc(goalW.date ?? '')}" aria-label="By date"></div></div>
     <p class="hint" id="pfo-sum"></p>
     <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost" data-reset>Reset</button><button type="button" class="btn ghost grow" data-close>Cancel</button><button type="button" class="btn grow" data-save>Save</button></div>`;
   sheet('Edit portfolios', '<div id="pfe"></div>', { sub: 'Group holdings your way. Picked holdings win over rules; the rest go to the first rule that fits.', onMount(m, close) {
     const box = m.querySelector('#pfe');
     const draw = () => { box.innerHTML = body(); const t = work.reduce((s, p) => s + (Number(p.target) || 0), 0); m.querySelector('#pfo-sum').textContent = t ? `Targets add up to ${t}%${Math.abs(t - 100) > 0.01 ? ' (should be 100%)' : ''}` : 'Targets are optional. Add them to see how much to add or reduce.'; };
     draw();
-    box.addEventListener('input', e => { const i = e.target.dataset.i; if (i == null) return; const f = e.target.dataset.f; work[i][f] = e.target.value;
+    box.addEventListener('input', e => { if (e.target.dataset.g) { goalW[e.target.dataset.g] = e.target.value; return; } const i = e.target.dataset.i; if (i == null) return; const f = e.target.dataset.f; work[i][f] = e.target.value;
       if (f === 'target') { const t = work.reduce((s, p) => s + (Number(p.target) || 0), 0); m.querySelector('#pfo-sum').textContent = `Targets add up to ${t}%${t && Math.abs(t - 100) > 0.01 ? ' (should be 100%)' : ''}`; } });
     box.addEventListener('change', e => {
       const i = e.target.dataset.i, f = e.target.dataset.f;
@@ -315,7 +301,7 @@ function portfolioEditor(onDone) {
       if (e.target.closest('[data-add]')) { work.push({ id: 'pf_' + Math.random().toString(36).slice(2, 8), name: 'New portfolio', by: 'pick', v: '', ids: [], target: '' }); draw(); box.querySelector('.pfo-ed-card:last-child input')?.select(); return; }
       if (e.target.closest('[data-reset]')) { if (await confirmBox('Reset portfolios? This goes back to India, US, International and Gold & silver.', 'Reset')) { PF.reset(); close(); toast('Portfolios reset'); onDone?.(); } return; }
       if (e.target.closest('[data-save]')) { work = work.filter(p => String(p.name).trim()).map(p => ({ ...p, name: String(p.name).trim(), target: p.target === '' ? '' : Number(p.target) }));
-        PF.save(work); close(); toast('Portfolios saved'); onDone?.(); }
+        PF.save(work); S.setSetting('pf_goal', JSON.stringify({ amount: goalW.amount === '' || goalW.amount == null ? '' : Number(goalW.amount), date: goalW.date || '' })); close(); toast('Portfolios saved'); onDone?.(); }
     });
   } });
 }
